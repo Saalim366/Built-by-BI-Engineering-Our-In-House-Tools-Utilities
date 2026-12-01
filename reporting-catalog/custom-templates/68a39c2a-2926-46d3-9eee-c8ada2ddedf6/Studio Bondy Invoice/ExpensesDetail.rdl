@@ -1,0 +1,1038 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Report xmlns="http://schemas.microsoft.com/sqlserver/reporting/2016/01/reportdefinition" xmlns:rd="http://schemas.microsoft.com/SQLServer/reporting/reportdesigner">
+  <AutoRefresh>0</AutoRefresh>
+  <DataSources>
+    <DataSource Name="BQE_DS_GlobalDataSource">
+      <ConnectionProperties>
+        <DataProvider>SQL</DataProvider>
+        <ConnectString>=Parameters!pConnectionString.Value</ConnectString>
+        <IntegratedSecurity>true</IntegratedSecurity>
+      </ConnectionProperties>
+      <rd:SecurityType>Integrated</rd:SecurityType>
+      <rd:DataSourceID>a390c360-36ed-4b61-9fd6-51a6129755c6</rd:DataSourceID>
+    </DataSource>
+  </DataSources>
+  <DataSets>
+    <DataSet Name="BQE_DS_ExpensesDetail">
+      <Query>
+        <DataSourceName>BQE_DS_GlobalDataSource</DataSourceName>
+        <QueryParameters>
+          <QueryParameter Name="@pInvoiceNumber">
+            <Value>=Parameters!pInvoiceNumber.Value</Value>
+            <rd:UserDefined>true</rd:UserDefined>
+          </QueryParameter>
+        </QueryParameters>
+        <CommandText>DECLARE @pInvoiceDate date =
+(
+	SELECT 
+		MAX(INV.InvoiceDate)
+	FROM 
+		Invoice INV
+	WHERE
+			INV.InvoiceNumber = @pInvoiceNumber
+				AND
+			INV.InvoiceType = 13
+);
+
+DECLARE @pCreatedOn datetime =
+(
+	SELECT 
+		MAX(INV.CreatedOn)
+	FROM 
+		Invoice INV
+	WHERE
+			INV.InvoiceNumber = @pInvoiceNumber
+				AND
+			INV.InvoiceType = 13
+);
+
+DECLARE @pMasterProject uniqueidentifier =
+(
+	SELECT 
+		MAX(MPJ.Project_ID)
+	FROM 
+		InvoiceDetail IVD	INNER JOIN Invoice INV ON IVD.Invoice_ID = INV.Invoice_ID
+							INNER JOIN Project PRJ ON IVD.Project_ID = PRJ.Project_ID
+							INNER JOIN Project MPJ ON ISNULL(PRJ.RootProject_ID, PRJ.Project_ID) = MPJ.Project_ID
+	WHERE
+			INV.InvoiceNumber = @pInvoiceNumber
+				AND
+			INV.InvoiceType = 13
+);
+
+DECLARE @pFixedFeeCurrent decimal(32,8) = ISNULL(
+(
+	SELECT
+		SUM(ELM.FixedFee)
+	FROM
+	(
+		SELECT 
+			ISNULL(IVD.FixedFee,0) AS FixedFee,
+			LTRIM(RTRIM(ISNULL((
+				SELECT
+					CFMD.FieldValue
+				FROM
+					CustomField CF	INNER JOIN CustomFieldModelStructure CFMS ON CF.CustomField_ID = CFMs.CustomField_ID
+									INNER JOIN CustomFieldModelData CFMD ON CFMS.CustomFieldModelStructure_ID = CFMD.CustomFieldModelStructure_ID
+				WHERE
+					CF.Caption = 'Invoice Section Heading' AND CFMD.Entity_ID = IVD.Project_ID
+			),'&lt;MISSING CF&gt;'))) AS PJ_CF_Group
+		FROM 
+			InvoiceDetail IVD	INNER JOIN Invoice INV ON IVD.Invoice_ID = INV.Invoice_ID
+								INNER JOIN Project PRJ ON IVD.Project_ID = PRJ.Project_ID
+								INNER JOIN Project MPJ2 ON ISNULL(PRJ.RootProject_ID, PRJ.Project_ID) = MPJ2.Project_ID
+		WHERE
+				INV.InvoiceNumber = @pInvoiceNumber
+					AND
+				INV.InvoiceType = 13
+					AND
+				PRJ.ProjectConType IN ('9','10')
+	)
+	ELM
+	WHERE
+		UPPER(ELM.PJ_CF_Group) = UPPER('Reimbursable Expenses') OR UPPER(ELM.PJ_CF_Group) = UPPER('Expenses') OR UPPER(ELM.PJ_CF_Group) = UPPER('Reimbursables')
+),0);
+
+DECLARE @pFixedFeePrior decimal(32,8) = ISNULL(
+(
+	SELECT
+		SUM(ELM.FixedFee)
+	FROM
+	(
+		SELECT 
+			ISNULL(IVD.FixedFee,0) AS FixedFee,
+			LTRIM(RTRIM(ISNULL((
+				SELECT
+					CFMD.FieldValue
+				FROM
+					CustomField CF	INNER JOIN CustomFieldModelStructure CFMS ON CF.CustomField_ID = CFMs.CustomField_ID
+									INNER JOIN CustomFieldModelData CFMD ON CFMS.CustomFieldModelStructure_ID = CFMD.CustomFieldModelStructure_ID
+				WHERE
+					CF.Caption = 'Invoice Section Heading' AND CFMD.Entity_ID = IVD.Project_ID
+			),'&lt;MISSING CF&gt;'))) AS PJ_CF_Group
+		FROM 
+			InvoiceDetail IVD	INNER JOIN Invoice INV ON IVD.Invoice_ID = INV.Invoice_ID
+								INNER JOIN Project PRJ ON IVD.Project_ID = PRJ.Project_ID
+								INNER JOIN Project MPJ2 ON ISNULL(PRJ.RootProject_ID, PRJ.Project_ID) = MPJ2.Project_ID
+		WHERE
+			MPJ2.Project_ID = @pMasterProject
+				AND
+			INV.InvoiceType = 13
+				AND
+			PRJ.ProjectConType IN ('9','10')
+				AND
+			(
+				(INV.InvoiceDate &lt; @pInvoiceDate) 
+					OR
+				(INV.InvoiceDate = @pInvoiceDate AND INV.CreatedOn &lt; @pCreatedOn)
+			)
+					
+	)
+	ELM
+	WHERE
+		UPPER(ELM.PJ_CF_Group) = UPPER('Reimbursable Expenses') OR UPPER(ELM.PJ_CF_Group) = UPPER('Expenses') OR UPPER(ELM.PJ_CF_Group) = UPPER('Reimbursables')
+),0);
+
+SELECT
+	RPT2.ExpID										AS ExpID,
+	RPT2.ExpenseLog_ID								AS ExpenseLog_ID,
+	RPT2.ELDate										AS ELDate,
+	RPT2.ELDescription								AS ELDescription,
+	RPT2.ELMemo										AS ELMemo,
+	RPT2.EmployeeID									AS EmployeeID,
+	SUM(RPT2.PriorAmount)							AS PriorAmount,
+	SUM(RPT2.CurrentAmount)							AS CurrentAmount,
+	@pFixedFeeCurrent		+ SUM(RPT2.CurrentMU)	AS FF_Current,
+	@pFixedFeePrior			+ SUM(RPT2.PreviousMU)	AS FF_Prior
+FROM
+(
+	SELECT
+		*
+	FROM
+	(
+	SELECT
+		LTRIM(RTRIM(ISNULL((
+			SELECT
+				CFMD.FieldValue
+			FROM
+				CustomField CF	INNER JOIN CustomFieldModelStructure CFMS ON CF.CustomField_ID = CFMs.CustomField_ID
+								INNER JOIN CustomFieldModelData CFMD ON CFMS.CustomFieldModelStructure_ID = CFMD.CustomFieldModelStructure_ID
+			WHERE
+				CF.Caption = 'Invoice Section Heading' AND CFMD.Entity_ID = EL2.Project_ID
+		),'&lt;MISSING CF&gt;'))) AS PJ_CF_Group,
+		EXP2.ExpID,
+		EL2.ExpenseLog_ID,
+		EL2.ELDate,
+		EL2.ELDescription,
+		EL2.ELMemo,
+		EMP2.EmployeeID,
+		(CASE WHEN INV2.InvoiceNumber = @pInvoiceNumber		THEN IIF(PRJ2.ProjectConType IN ('9','10'), ROUND(EL2.ELChgAmt,2), ROUND(EL2.ELChgAmt,2) - (ROUND(EL2.ELChgAmt,2) - ROUND(ISNULL(EL2.ELCost,0) * ISNULL(EL2.ELUnits,0),2)) ) ELSE CAST(0 AS decimal(32,8)) END) AS CurrentAmount,
+		(CASE WHEN INV2.InvoiceNumber &lt;&gt; @pInvoiceNumber	THEN IIF(PRJ2.ProjectConType IN ('9','10'), ROUND(EL2.ELChgAmt,2), ROUND(EL2.ELChgAmt,2) - (ROUND(EL2.ELChgAmt,2) - ROUND(ISNULL(EL2.ELCost,0) * ISNULL(EL2.ELUnits,0),2)) ) ELSE CAST(0 AS decimal(32,8)) END) AS PriorAmount,
+
+		(CASE WHEN INV2.InvoiceNumber = @pInvoiceNumber		THEN IIF(PRJ2.ProjectConType IN ('9','10'), CAST(0 AS decimal(32,8)), ROUND(EL2.ELChgAmt,2) - ROUND(ISNULL(EL2.ELCost,0) * ISNULL(EL2.ELUnits,0),2)) ELSE CAST(0 AS decimal(32,8)) END) AS CurrentMU,
+		(CASE WHEN INV2.InvoiceNumber &lt;&gt; @pInvoiceNumber	THEN IIF(PRJ2.ProjectConType IN ('9','10'), CAST(0 AS decimal(32,8)), ROUND(EL2.ELChgAmt,2) - ROUND(ISNULL(EL2.ELCost,0) * ISNULL(EL2.ELUnits,0),2)) ELSE CAST(0 AS decimal(32,8)) END) AS PreviousMU
+	FROM
+
+		InvoiceDetail IVD2	INNER JOIN Invoice INV2 ON IVD2.Invoice_ID = INV2.Invoice_ID
+							INNER JOIN ExpenseLog EL2 ON IVD2.Invoice_ID = EL2.Invoice_ID AND IVD2.Project_ID = EL2.Project_ID
+							INNER JOIN Employee EMP2 ON EL2.Employee_ID = EMP2.Employee_ID
+							INNER JOIN Expense EXP2 ON EL2.Expense_ID = EXP2.Expense_ID
+							INNER JOIN Project PRJ2 ON IVD2.Project_ID = PRJ2.Project_ID
+							INNER JOIN Project MPJ2 ON ISNULL(PRJ2.RootProject_ID, PRJ2.Project_ID) = MPJ2.Project_ID
+	WHERE
+			INV2.InvoiceNumber = @pInvoiceNumber
+				AND
+			INV2.InvoiceType = 13
+				AND
+			EL2.ELBillable &lt;&gt; 0
+	) RPT
+	WHERE
+		UPPER(RPT.PJ_CF_Group) = UPPER('Reimbursable Expenses') OR UPPER(RPT.PJ_CF_Group) = UPPER('Expenses') OR UPPER(RPT.PJ_CF_Group) = UPPER('Reimbursables')
+) RPT2
+GROUP BY
+		RPT2.ExpID,
+		RPT2.ExpenseLog_ID,
+		RPT2.ELDate,
+		RPT2.ELDescription,
+		RPT2.ELMemo,
+		RPT2.EmployeeID</CommandText>
+      </Query>
+      <Fields>
+        <Field Name="ExpID">
+          <DataField>ExpID</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="ExpenseLog_ID">
+          <DataField>ExpenseLog_ID</DataField>
+          <rd:TypeName>System.Guid</rd:TypeName>
+        </Field>
+        <Field Name="ELDate">
+          <DataField>ELDate</DataField>
+          <rd:TypeName>System.DateTime</rd:TypeName>
+        </Field>
+        <Field Name="PriorAmount">
+          <DataField>PriorAmount</DataField>
+          <rd:TypeName>System.Decimal</rd:TypeName>
+        </Field>
+        <Field Name="ELDescription">
+          <DataField>ELDescription</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="CurrentAmount">
+          <DataField>CurrentAmount</DataField>
+          <rd:TypeName>System.Decimal</rd:TypeName>
+        </Field>
+        <Field Name="FF_Current">
+          <DataField>FF_Current</DataField>
+          <rd:UserDefined>true</rd:UserDefined>
+        </Field>
+        <Field Name="ELMemo">
+          <DataField>ELMemo</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="FF_Prior">
+          <DataField>FF_Prior</DataField>
+          <rd:UserDefined>true</rd:UserDefined>
+        </Field>
+        <Field Name="EmployeeID">
+          <DataField>EmployeeID</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+      </Fields>
+    </DataSet>
+  </DataSets>
+  <ReportSections>
+    <ReportSection>
+      <Body>
+        <ReportItems>
+          <Tablix Name="Tablix1">
+            <TablixBody>
+              <TablixColumns>
+                <TablixColumn>
+                  <Width>0.8in</Width>
+                </TablixColumn>
+                <TablixColumn>
+                  <Width>1.6in</Width>
+                </TablixColumn>
+                <TablixColumn>
+                  <Width>1.6in</Width>
+                </TablixColumn>
+                <TablixColumn>
+                  <Width>2.4in</Width>
+                </TablixColumn>
+                <TablixColumn>
+                  <Width>0.8in</Width>
+                </TablixColumn>
+              </TablixColumns>
+              <TablixRows>
+                <TablixRow>
+                  <Height>0.25in</Height>
+                  <TablixCells>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Textbox1">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>REIMBURSABLE EXPENSES</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style />
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>Textbox1</rd:DefaultName>
+                          <Style>
+                            <Border />
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingRight>2pt</PaddingRight>
+                          </Style>
+                        </Textbox>
+                        <ColSpan>5</ColSpan>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell />
+                    <TablixCell />
+                    <TablixCell />
+                    <TablixCell />
+                  </TablixCells>
+                </TablixRow>
+                <TablixRow>
+                  <Height>0.2in</Height>
+                  <TablixCells>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Textbox13">
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>DATE</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans SemiBold</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <Color>#4b4b4b</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Left</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>Textbox7</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Style>None</Style>
+                              <Width>0.75pt</Width>
+                            </Border>
+                            <BottomBorder>
+                              <Style>Solid</Style>
+                            </BottomBorder>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingRight>2pt</PaddingRight>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Textbox12">
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>EMPLOYEE\VENDOR</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans SemiBold</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <Color>#4b4b4b</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Left</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>Textbox7</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Style>None</Style>
+                              <Width>0.75pt</Width>
+                            </Border>
+                            <BottomBorder>
+                              <Style>Solid</Style>
+                            </BottomBorder>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingRight>2pt</PaddingRight>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Textbox11">
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>DESCRIPTION</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans SemiBold</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <Color>#4b4b4b</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Left</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>Textbox7</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Style>None</Style>
+                              <Width>0.75pt</Width>
+                            </Border>
+                            <BottomBorder>
+                              <Style>Solid</Style>
+                            </BottomBorder>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingRight>2pt</PaddingRight>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Textbox10">
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>MEMO</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans SemiBold</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <Color>#4b4b4b</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Left</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>Textbox7</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Style>None</Style>
+                              <Width>0.75pt</Width>
+                            </Border>
+                            <BottomBorder>
+                              <Style>Solid</Style>
+                            </BottomBorder>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingRight>2pt</PaddingRight>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Textbox8">
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>THIS INVOICE</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans SemiBold</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <Color>#4b4b4b</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Right</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>Textbox7</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Style>None</Style>
+                              <Width>0.75pt</Width>
+                            </Border>
+                            <BottomBorder>
+                              <Style>Solid</Style>
+                            </BottomBorder>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingRight>2pt</PaddingRight>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                  </TablixCells>
+                </TablixRow>
+                <TablixRow>
+                  <Height>0.18in</Height>
+                  <TablixCells>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="ELDate">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Fields!ELDate.Value</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <Format>d</Format>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <SpaceBefore>2pt</SpaceBefore>
+                              <Style />
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>ELDate</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>Silver</Color>
+                              <Style>None</Style>
+                              <Width>0.5pt</Width>
+                            </Border>
+                            <BottomBorder>
+                              <Style>Solid</Style>
+                            </BottomBorder>
+                            <VerticalAlign>Top</VerticalAlign>
+                            <PaddingRight>2pt</PaddingRight>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="EmployeeID">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Fields!EmployeeID.Value</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <SpaceBefore>2pt</SpaceBefore>
+                              <Style>
+                                <TextAlign>Left</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>EmployeeID</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>Silver</Color>
+                              <Style>None</Style>
+                              <Width>0.5pt</Width>
+                            </Border>
+                            <BottomBorder>
+                              <Style>Solid</Style>
+                            </BottomBorder>
+                            <VerticalAlign>Top</VerticalAlign>
+                            <PaddingRight>2pt</PaddingRight>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="ELDescription">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Fields!ELDescription.Value</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <SpaceBefore>2pt</SpaceBefore>
+                              <Style>
+                                <TextAlign>Left</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>ELDescription</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>Silver</Color>
+                              <Style>None</Style>
+                              <Width>0.5pt</Width>
+                            </Border>
+                            <BottomBorder>
+                              <Style>Solid</Style>
+                            </BottomBorder>
+                            <VerticalAlign>Top</VerticalAlign>
+                            <PaddingRight>2pt</PaddingRight>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="ELMemo">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=CODE.HTMLDecode(Fields!ELMemo.Value)</Value>
+                                  <MarkupType>HTML</MarkupType>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <SpaceBefore>2pt</SpaceBefore>
+                              <Style>
+                                <TextAlign>Left</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>ELMemo</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>Silver</Color>
+                              <Style>None</Style>
+                              <Width>0.5pt</Width>
+                            </Border>
+                            <BottomBorder>
+                              <Style>Solid</Style>
+                            </BottomBorder>
+                            <VerticalAlign>Top</VerticalAlign>
+                            <PaddingRight>2pt</PaddingRight>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="CurrentAmount">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Fields!CurrentAmount.Value</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <Format>C2</Format>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <SpaceBefore>2pt</SpaceBefore>
+                              <Style>
+                                <TextAlign>Right</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>CurrentAmount</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>Silver</Color>
+                              <Style>None</Style>
+                              <Width>0.5pt</Width>
+                            </Border>
+                            <BottomBorder>
+                              <Style>Solid</Style>
+                            </BottomBorder>
+                            <VerticalAlign>Top</VerticalAlign>
+                            <PaddingRight>2pt</PaddingRight>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                  </TablixCells>
+                </TablixRow>
+                <TablixRow>
+                  <Height>0.2in</Height>
+                  <TablixCells>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Textbox9">
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>SUB-TOTAL</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans SemiBold</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <Color>#4b4b4b</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Left</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>Textbox9</rd:DefaultName>
+                          <Style>
+                            <Border />
+                            <VerticalAlign>Top</VerticalAlign>
+                            <PaddingRight>3pt</PaddingRight>
+                          </Style>
+                        </Textbox>
+                        <ColSpan>4</ColSpan>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell />
+                    <TablixCell />
+                    <TablixCell />
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="CurrentAmount1">
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Sum(Fields!CurrentAmount.Value)</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans SemiBold</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <Format>C2</Format>
+                                    <Color>#4b4b4b</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Right</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>CurrentAmount1</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Style>None</Style>
+                              <Width>0.75pt</Width>
+                            </Border>
+                            <TopBorder>
+                              <Style>Solid</Style>
+                            </TopBorder>
+                            <VerticalAlign>Top</VerticalAlign>
+                            <PaddingRight>2pt</PaddingRight>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                  </TablixCells>
+                </TablixRow>
+                <TablixRow>
+                  <Height>0.18in</Height>
+                  <TablixCells>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="ExpDescription3">
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>Service Charge</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Left</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>ExpDescription</rd:DefaultName>
+                          <Style>
+                            <Border />
+                            <VerticalAlign>Top</VerticalAlign>
+                            <PaddingRight>2pt</PaddingRight>
+                          </Style>
+                        </Textbox>
+                        <ColSpan>4</ColSpan>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell />
+                    <TablixCell />
+                    <TablixCell />
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="CurrentAmount2">
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Fields!FF_Current.Value</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <Format>C2</Format>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Right</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>CurrentAmount</rd:DefaultName>
+                          <Style>
+                            <Border />
+                            <VerticalAlign>Top</VerticalAlign>
+                            <PaddingRight>2pt</PaddingRight>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                  </TablixCells>
+                </TablixRow>
+                <TablixRow>
+                  <Height>0.18in</Height>
+                  <TablixCells>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Textbox14">
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>TOTAL</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Left</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>Textbox9</rd:DefaultName>
+                          <Style>
+                            <Border />
+                            <VerticalAlign>Top</VerticalAlign>
+                            <PaddingRight>3pt</PaddingRight>
+                          </Style>
+                        </Textbox>
+                        <ColSpan>4</ColSpan>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell />
+                    <TablixCell />
+                    <TablixCell />
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="CurrentAmount4">
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Sum(Fields!CurrentAmount.Value) + CDEC(Fields!FF_Current.Value)</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                    <Format>C2</Format>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Right</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>CurrentAmount1</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Style>None</Style>
+                              <Width>0.75pt</Width>
+                            </Border>
+                            <TopBorder>
+                              <Style>Solid</Style>
+                            </TopBorder>
+                            <VerticalAlign>Top</VerticalAlign>
+                            <PaddingRight>2pt</PaddingRight>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                  </TablixCells>
+                </TablixRow>
+              </TablixRows>
+            </TablixBody>
+            <TablixColumnHierarchy>
+              <TablixMembers>
+                <TablixMember />
+                <TablixMember />
+                <TablixMember />
+                <TablixMember />
+                <TablixMember />
+              </TablixMembers>
+            </TablixColumnHierarchy>
+            <TablixRowHierarchy>
+              <TablixMembers>
+                <TablixMember>
+                  <KeepWithGroup>After</KeepWithGroup>
+                </TablixMember>
+                <TablixMember>
+                  <KeepWithGroup>After</KeepWithGroup>
+                </TablixMember>
+                <TablixMember>
+                  <Group Name="Details" />
+                  <SortExpressions>
+                    <SortExpression>
+                      <Value>=Fields!ELDate.Value</Value>
+                    </SortExpression>
+                    <SortExpression>
+                      <Value>=Fields!EmployeeID.Value</Value>
+                    </SortExpression>
+                    <SortExpression>
+                      <Value>=Fields!ELDescription.Value</Value>
+                    </SortExpression>
+                  </SortExpressions>
+                </TablixMember>
+                <TablixMember>
+                  <KeepWithGroup>Before</KeepWithGroup>
+                </TablixMember>
+                <TablixMember>
+                  <Visibility>
+                    <Hidden>=Fields!FF_Prior.Value = 0 AND Fields!FF_Current.Value = 0</Hidden>
+                  </Visibility>
+                  <KeepWithGroup>Before</KeepWithGroup>
+                </TablixMember>
+                <TablixMember>
+                  <Visibility>
+                    <Hidden>=Fields!FF_Prior.Value = 0 AND Fields!FF_Current.Value = 0</Hidden>
+                  </Visibility>
+                  <KeepWithGroup>Before</KeepWithGroup>
+                </TablixMember>
+              </TablixMembers>
+            </TablixRowHierarchy>
+            <DataSetName>BQE_DS_ExpensesDetail</DataSetName>
+            <Height>1.19in</Height>
+            <Width>7.2in</Width>
+            <Style>
+              <Border>
+                <Style>None</Style>
+              </Border>
+            </Style>
+          </Tablix>
+        </ReportItems>
+        <Height>1.19in</Height>
+        <Style />
+      </Body>
+      <Width>7.2in</Width>
+      <Page>
+        <InteractiveHeight>8.3in</InteractiveHeight>
+        <InteractiveWidth>8.5in</InteractiveWidth>
+        <Style />
+      </Page>
+    </ReportSection>
+  </ReportSections>
+  <ReportParameters>
+    <ReportParameter Name="pConnectionString">
+      <DataType>String</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>=""</Value>
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>pConnectionString</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pInvoiceNumber">
+      <DataType>String</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>="1017"</Value>
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>pInvoiceNumber</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+  </ReportParameters>
+  <ReportParametersLayout>
+    <GridLayoutDefinition>
+      <NumberOfColumns>8</NumberOfColumns>
+      <NumberOfRows>3</NumberOfRows>
+      <CellDefinitions>
+        <CellDefinition>
+          <ColumnIndex>0</ColumnIndex>
+          <RowIndex>0</RowIndex>
+          <ParameterName>pConnectionString</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>1</ColumnIndex>
+          <RowIndex>0</RowIndex>
+          <ParameterName>pInvoiceNumber</ParameterName>
+        </CellDefinition>
+      </CellDefinitions>
+    </GridLayoutDefinition>
+  </ReportParametersLayout>
+  <Code>Function HTMLDecode(byVal EncodedString) As String
+  Dim DecodedString, i
+  DecodedString = EncodedString
+  DecodedString = Replace(DecodedString, "&amp;quot;", chr(34) )
+  DecodedString = Replace(DecodedString, "&amp;lt;"  , chr(60) )
+  DecodedString = Replace(DecodedString, "&amp;gt;"  , chr(62) )
+  DecodedString = Replace(DecodedString, "&amp;amp;" , chr(38) )
+  DecodedString = Replace(DecodedString, "&amp;nbsp;", chr(32) )
+  For i = 1 to 255
+    DecodedString = Replace(DecodedString, "&amp;#" &amp; i &amp; ";", chr( i ) )
+  Next
+  Return DecodedString
+End Function</Code>
+  <rd:ReportUnitType>Inch</rd:ReportUnitType>
+  <rd:ReportID>f430d4d4-e35b-42c1-9876-a2794790cebe</rd:ReportID>
+</Report>

@@ -1,0 +1,2831 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Report xmlns="http://schemas.microsoft.com/sqlserver/reporting/2016/01/reportdefinition" xmlns:rd="http://schemas.microsoft.com/SQLServer/reporting/reportdesigner" xmlns:am="http://schemas.microsoft.com/sqlserver/reporting/authoringmetadata">
+  <rd:ReportUnitType>Inch</rd:ReportUnitType>
+  <rd:ReportID>18a027dc-33c3-4f6a-8b50-23f6226f924a</rd:ReportID>
+  <Description>Manage CORE custom report inputs and dropdown values. Individual hidden values are retained in dbo.CustomReportParameterValueArchive for restoration; preview never saves changes.</Description>
+  <am:AuthoringMetadata>
+    <am:CreatedBy>
+      <am:Name>MSRB</am:Name>
+      <am:Version>15.1.30001.02</am:Version>
+    </am:CreatedBy>
+    <am:UpdatedBy>
+      <am:Name>MSRB</am:Name>
+      <am:Version>15.1.30001.02</am:Version>
+    </am:UpdatedBy>
+    <am:LastModifiedTimestamp>2026-09-22T10:59:31.8391771Z</am:LastModifiedTimestamp>
+  </am:AuthoringMetadata>
+  <AutoRefresh>0</AutoRefresh>
+  <DataSources>
+    <DataSource Name="BQE_GlobalDataSource">
+      <rd:SecurityType>None</rd:SecurityType>
+      <ConnectionProperties>
+        <DataProvider>SQL</DataProvider>
+        <ConnectString>=Parameters!pConnectionString.Value</ConnectString>
+      </ConnectionProperties>
+      <rd:DataSourceID>b7e21c4a-13f9-4d82-9a6e-c05d78b34f12</rd:DataSourceID>
+    </DataSource>
+  </DataSources>
+  <DataSets>
+    <DataSet Name="dsCustomReports">
+      <Query>
+        <DataSourceName>BQE_GlobalDataSource</DataSourceName>
+        <rd:UseGenericDesigner>true</rd:UseGenericDesigner>
+        <CommandText>
+SELECT
+    CAST(r.Report_ID AS NVARCHAR(36)) AS Report_ID,
+    r.ReportName
+      + CASE WHEN ISNULL(r.ReportGroup, '') &lt;&gt; ''
+             THEN ' [' + r.ReportGroup + ']'
+             ELSE '' END AS DisplayName
+FROM dbo.Reports r
+WHERE r.isSystemReport = 0 and r.IsInvoice=0
+
+
+UNION ALL
+
+SELECT
+    'NONE' AS Report_ID,
+    N'— Select a custom report —' AS DisplayName
+
+ORDER BY DisplayName;
+        </CommandText>
+        <Timeout>30</Timeout>
+      </Query>
+      <Fields>
+        <Field Name="Report_ID">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>Report_ID</DataField>
+        </Field>
+        <Field Name="DisplayName">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>DisplayName</DataField>
+        </Field>
+      </Fields>
+    </DataSet>
+    <DataSet Name="dsExistingParameters">
+      <Query>
+        <DataSourceName>BQE_GlobalDataSource</DataSourceName>
+        <QueryParameters>
+          <QueryParameter Name="@ReportID">
+            <Value>=Parameters!CustomReportID.Value</Value>
+          </QueryParameter>
+          <QueryParameter Name="@Task">
+            <Value>=Parameters!Task.Value</Value>
+          </QueryParameter>
+        </QueryParameters>
+        <CommandText>SELECT N'NONE' AS ParameterID,
+       CASE WHEN @Task=N'CREATE' THEN N'No value required for this action'
+            WHEN @Task IN(N'RENAMELABEL',N'HIDEPARAMETER',N'SHOWPARAMETER') THEN N'— Select a parameter —' ELSE N'— Select a dropdown parameter —' END AS ParameterLabel,
+       -1 AS SortOrder
+UNION ALL
+SELECT CAST(rp.ReportParameter_ID AS NVARCHAR(36)),
+       COALESCE(NULLIF(b.Label,N''),b.ReportParameterName)+N'  ('+b.ReportParameterName+N')'
+       +CASE WHEN rp.IsHidden=1 THEN N' [hidden in CORE]'
+             WHEN @Task IN(N'HIDEPARAMETER',N'SHOWPARAMETER') THEN N' [visible in CORE]' ELSE N'' END,
+       CONVERT(INT,rp.SortOrder)
+FROM dbo.ReportParameter rp
+JOIN dbo.ReportParameterBank b ON b.ReportParameterBank_ID=rp.ReportParameterBank_ID
+JOIN dbo.Reports r ON r.Report_ID=rp.Report_ID
+WHERE r.Report_ID=TRY_CAST(@ReportID AS UNIQUEIDENTIFIER) AND r.isSystemReport=0 AND b.ReportParameterName&lt;&gt;'pViewer'
+  AND (b.[Type]=0 OR @Task IN(N'RENAMELABEL',N'HIDEPARAMETER',N'SHOWPARAMETER')) AND @Task&lt;&gt;N'CREATE'
+ORDER BY SortOrder,ParameterLabel;</CommandText>
+        <Timeout>60</Timeout>
+      </Query>
+      <Fields>
+        <Field Name="ParameterID">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>ParameterID</DataField>
+        </Field>
+        <Field Name="ParameterLabel">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>ParameterLabel</DataField>
+        </Field>
+        <Field Name="SortOrder">
+          <rd:TypeName>System.Int32</rd:TypeName>
+          <DataField>SortOrder</DataField>
+        </Field>
+      </Fields>
+    </DataSet>
+    <DataSet Name="dsValueChoices">
+      <Query>
+        <DataSourceName>BQE_GlobalDataSource</DataSourceName>
+        <QueryParameters>
+          <QueryParameter Name="@ReportID">
+            <Value>=Parameters!CustomReportID.Value</Value>
+          </QueryParameter>
+          <QueryParameter Name="@Task">
+            <Value>=Parameters!Task.Value</Value>
+          </QueryParameter>
+          <QueryParameter Name="@ExistingID">
+            <Value>=Parameters!ExistingParameterID.Value</Value>
+          </QueryParameter>
+        </QueryParameters>
+        <CommandText>SET NOCOUNT ON;
+DECLARE @RP UNIQUEIDENTIFIER=TRY_CAST(@ExistingID AS UNIQUEIDENTIFIER);
+DECLARE @Bank UNIQUEIDENTIFIER;
+SELECT @Bank=rp.ReportParameterBank_ID FROM dbo.ReportParameter rp
+JOIN dbo.ReportParameterBank b ON b.ReportParameterBank_ID=rp.ReportParameterBank_ID
+JOIN dbo.Reports r ON r.Report_ID=rp.Report_ID
+WHERE rp.ReportParameter_ID=@RP AND r.Report_ID=TRY_CAST(@ReportID AS UNIQUEIDENTIFIER) AND r.isSystemReport=0 AND b.[Type]=0;
+CREATE TABLE #PickerChoices (StringValue NVARCHAR(MAX) COLLATE DATABASE_DEFAULT,ValueOrder INT,IsDefault BIT,IsHidden BIT);
+IF @Task IN(N'HIDEVALUES',N'RENAMEVALUE') AND @Bank IS NOT NULL
+    INSERT INTO #PickerChoices SELECT StringValue,SortOrder,IsDefault,0 FROM dbo.ReportParameterBankDetail WHERE ReportParameterBank_ID=@Bank;
+IF @Task IN(N'SHOWVALUES',N'RENAMEVALUE') AND @Bank IS NOT NULL AND OBJECT_ID(N'dbo.CustomReportParameterValueArchive',N'U') IS NOT NULL
+    EXEC sys.sp_executesql N'INSERT INTO #PickerChoices SELECT StringValue,SortOrder,CAST(0 AS BIT),CAST(1 AS BIT)
+        FROM dbo.CustomReportParameterValueArchive WHERE ReportParameter_ID=@SelectedRP;',
+        N'@SelectedRP UNIQUEIDENTIFIER',@SelectedRP=@RP;
+SELECT N'NONE' AS ChoiceValue,
+    CASE WHEN @Task IN(N'CREATE',N'ADDVALUES',N'RENAMELABEL',N'HIDEPARAMETER',N'SHOWPARAMETER') THEN N'No value required for this action'
+         WHEN @Bank IS NULL THEN N'Select an existing dropdown first'
+         WHEN NOT EXISTS(SELECT 1 FROM #PickerChoices) AND @Task=N'SHOWVALUES' THEN N'No hidden values to show'
+         WHEN NOT EXISTS(SELECT 1 FROM #PickerChoices) AND @Task=N'RENAMEVALUE' THEN N'No dropdown choices to rename'
+         WHEN NOT EXISTS(SELECT 1 FROM #PickerChoices) THEN N'No visible values'
+         WHEN @Task=N'RENAMEVALUE' THEN N'— Select exactly one choice to rename —'
+         ELSE N'— Select one or more values —' END AS ChoiceLabel,-1 AS SortOrder
+UNION ALL
+SELECT N'V|'+CONVERT(NVARCHAR(MAX),CONVERT(VARCHAR(MAX),CONVERT(VARBINARY(MAX),StringValue),2)),
+       StringValue+CASE WHEN IsHidden=1 THEN N' (hidden)' WHEN IsDefault=1 THEN N' (current default)' ELSE N'' END,ValueOrder
+FROM #PickerChoices
+ORDER BY SortOrder,ChoiceLabel;</CommandText>
+        <Timeout>60</Timeout>
+      </Query>
+      <Fields>
+        <Field Name="ChoiceValue">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>ChoiceValue</DataField>
+        </Field>
+        <Field Name="ChoiceLabel">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>ChoiceLabel</DataField>
+        </Field>
+        <Field Name="SortOrder">
+          <rd:TypeName>System.Int32</rd:TypeName>
+          <DataField>SortOrder</DataField>
+        </Field>
+      </Fields>
+    </DataSet>
+    <DataSet Name="dsExecutionOptions">
+      <Query>
+        <DataSourceName>BQE_GlobalDataSource</DataSourceName>
+        <QueryParameters>
+          <QueryParameter Name="@SaveToken">
+            <Value>="SAVE|" &amp; CStr(Len(Parameters!CustomReportID.Value)) &amp; ":" &amp; Parameters!CustomReportID.Value &amp; CStr(Len(Parameters!Task.Value)) &amp; ":" &amp; Parameters!Task.Value &amp; CStr(Len(Parameters!ExistingParameterID.Value)) &amp; ":" &amp; Parameters!ExistingParameterID.Value &amp; CStr(Len(Join(Parameters!SelectedValues.Value, ","))) &amp; ":" &amp; Join(Parameters!SelectedValues.Value, ",") &amp; CStr(Len(Parameters!NewParamName.Value)) &amp; ":" &amp; Parameters!NewParamName.Value &amp; CStr(Len(Parameters!NewLabel.Value)) &amp; ":" &amp; Parameters!NewLabel.Value &amp; CStr(Len(Parameters!NewType.Value)) &amp; ":" &amp; Parameters!NewType.Value &amp; CStr(Len(Parameters!NewValues.Value)) &amp; ":" &amp; Parameters!NewValues.Value &amp; CStr(Len(Parameters!RenameText.Value)) &amp; ":" &amp; Parameters!RenameText.Value</Value>
+          </QueryParameter>
+        </QueryParameters>
+        <CommandText>SELECT N'PREVIEW' AS ExecutionValue,N'Preview changes (no saving)' AS ExecutionLabel,0 AS SortOrder
+UNION ALL SELECT @SaveToken,N'Save changes',1 ORDER BY SortOrder;</CommandText>
+        <Timeout>60</Timeout>
+      </Query>
+      <Fields>
+        <Field Name="ExecutionValue">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>ExecutionValue</DataField>
+        </Field>
+        <Field Name="ExecutionLabel">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>ExecutionLabel</DataField>
+        </Field>
+        <Field Name="SortOrder">
+          <rd:TypeName>System.Int32</rd:TypeName>
+          <DataField>SortOrder</DataField>
+        </Field>
+      </Fields>
+    </DataSet>
+    <DataSet Name="dsResults">
+      <Query>
+        <DataSourceName>BQE_GlobalDataSource</DataSourceName>
+        <QueryParameters>
+          <QueryParameter Name="@CustomReportID">
+            <Value>=Parameters!CustomReportID.Value</Value>
+          </QueryParameter>
+          <QueryParameter Name="@Task">
+            <Value>=Parameters!Task.Value</Value>
+          </QueryParameter>
+          <QueryParameter Name="@ExistingParameterID">
+            <Value>=Parameters!ExistingParameterID.Value</Value>
+          </QueryParameter>
+          <QueryParameter Name="@SelectedValuesCsv">
+            <Value>=Join(Parameters!SelectedValues.Value, ",")</Value>
+          </QueryParameter>
+          <QueryParameter Name="@NewParamName">
+            <Value>=IIF(Parameters!Task.Value &lt;&gt; "CREATE" Or LCase(Trim(Parameters!NewParamName.Value)) = "no value required", "", Parameters!NewParamName.Value)</Value>
+          </QueryParameter>
+          <QueryParameter Name="@NewLabel">
+            <Value>=IIF(Parameters!Task.Value &lt;&gt; "CREATE" Or LCase(Trim(Parameters!NewLabel.Value)) = "no value required", "", Parameters!NewLabel.Value)</Value>
+          </QueryParameter>
+          <QueryParameter Name="@NewType">
+            <Value>=Parameters!NewType.Value</Value>
+          </QueryParameter>
+          <QueryParameter Name="@NewValues">
+            <Value>=Parameters!NewValues.Value</Value>
+          </QueryParameter>
+          <QueryParameter Name="@RenameText">
+            <Value>=Parameters!RenameText.Value</Value>
+          </QueryParameter>
+          <QueryParameter Name="@ApplyChanges">
+            <Value>=IIF(Parameters!Execution.Value = ("SAVE|" &amp; CStr(Len(Parameters!CustomReportID.Value)) &amp; ":" &amp; Parameters!CustomReportID.Value &amp; CStr(Len(Parameters!Task.Value)) &amp; ":" &amp; Parameters!Task.Value &amp; CStr(Len(Parameters!ExistingParameterID.Value)) &amp; ":" &amp; Parameters!ExistingParameterID.Value &amp; CStr(Len(Join(Parameters!SelectedValues.Value, ","))) &amp; ":" &amp; Join(Parameters!SelectedValues.Value, ",") &amp; CStr(Len(Parameters!NewParamName.Value)) &amp; ":" &amp; Parameters!NewParamName.Value &amp; CStr(Len(Parameters!NewLabel.Value)) &amp; ":" &amp; Parameters!NewLabel.Value &amp; CStr(Len(Parameters!NewType.Value)) &amp; ":" &amp; Parameters!NewType.Value &amp; CStr(Len(Parameters!NewValues.Value)) &amp; ":" &amp; Parameters!NewValues.Value &amp; CStr(Len(Parameters!RenameText.Value)) &amp; ":" &amp; Parameters!RenameText.Value), 1, 0)</Value>
+          </QueryParameter>
+        </QueryParameters>
+        <CommandText>/* CORE report parameter manager. Preview is read-only; every write is transactional.
+   Hidden dropdown choices are archived outside CORE's active value list and can be restored.
+   Whole-parameter visibility changes only the selected ReportParameter.IsHidden flag.
+   This report never changes the target RDL or report filters. */
+SET NOCOUNT ON;
+SET XACT_ABORT ON;
+
+DECLARE @Report UNIQUEIDENTIFIER = TRY_CAST(@CustomReportID AS UNIQUEIDENTIFIER);
+DECLARE @RP UNIQUEIDENTIFIER = TRY_CAST(@ExistingParameterID AS UNIQUEIDENTIFIER);
+DECLARE @Bank UNIQUEIDENTIFIER = NULL;
+DECLARE @Name NVARCHAR(MAX) = LTRIM(RTRIM(ISNULL(@NewParamName,N'')));
+DECLARE @Label NVARCHAR(MAX) = COALESCE(NULLIF(LTRIM(RTRIM(@NewLabel)),N''),@Name);
+DECLARE @Type SMALLINT = TRY_CAST(@NewType AS SMALLINT);
+DECLARE @Default NVARCHAR(MAX) = N'';
+DECLARE @ReportName NVARCHAR(MAX) = N'';
+DECLARE @ParameterHidden BIT = 0;
+DECLARE @OldParameterHidden BIT = 0;
+DECLARE @VisibilityOnly BIT = CASE WHEN @Task IN(N'HIDEPARAMETER',N'SHOWPARAMETER') THEN 1 ELSE 0 END;
+DECLARE @TargetParameterHidden BIT = CASE WHEN @Task=N'HIDEPARAMETER' THEN 1 ELSE 0 END;
+DECLARE @AlreadyExists BIT = 0;
+DECLARE @Saved BIT = 0;
+DECLARE @Incomplete BIT = 0;
+DECLARE @Error NVARCHAR(MAX) = N'';
+DECLARE @Message NVARCHAR(MAX) = N'';
+DECLARE @Notes NVARCHAR(MAX) = N'';
+DECLARE @ChangeCount INT = 0;
+DECLARE @Affected INT = 0;
+DECLARE @Skipped INT = 0;
+DECLARE @HiddenSkipped INT = 0;
+DECLARE @Order INT = 0;
+DECLARE @LockResult INT;
+DECLARE @Rename NVARCHAR(MAX) = LTRIM(RTRIM(ISNULL(@RenameText,N'')));
+DECLARE @OldValue NVARCHAR(MAX) = N'';
+DECLARE @OldLabel NVARCHAR(MAX) = N'';
+DECLARE @RenameChoice UNIQUEIDENTIFIER;
+DECLARE @RenameHidden BIT = 0;
+DECLARE @RenamedRows INT = 0;
+
+CREATE TABLE #Choices (
+    ChoiceID UNIQUEIDENTIFIER NOT NULL,
+    StringValue NVARCHAR(MAX) COLLATE DATABASE_DEFAULT NOT NULL,
+    CompareValue NVARCHAR(MAX) COLLATE DATABASE_DEFAULT NULL,
+    ValueOrder INT NOT NULL,
+    OriginalDefault BIT NOT NULL,
+    IsDefault BIT NOT NULL,
+    OldHidden BIT NOT NULL,
+    IsHidden BIT NOT NULL,
+    IsNew BIT NOT NULL,
+    ChangeDisplay NVARCHAR(60) NOT NULL DEFAULT N''
+);
+CREATE TABLE #Incoming (ValueOrder INT NOT NULL, StringValue NVARCHAR(MAX) COLLATE DATABASE_DEFAULT NOT NULL);
+CREATE TABLE #Selected (StringValue NVARCHAR(MAX) COLLATE DATABASE_DEFAULT NOT NULL);
+CREATE TABLE #ChangeLog (StringValue NVARCHAR(MAX) COLLATE DATABASE_DEFAULT NOT NULL, ChangeDisplay NVARCHAR(60) NOT NULL);
+
+BEGIN TRY
+    IF @ApplyChanges = 1
+    BEGIN
+        BEGIN TRANSACTION;
+        EXEC @LockResult = sys.sp_getapplock
+            @Resource=N'CustomReportParameterManager.ValueChanges.v1',
+            @LockMode=N'Exclusive', @LockOwner=N'Transaction', @LockTimeout=10000;
+        IF @LockResult &lt; 0 THROW 50100, 'Another parameter update is in progress. Preview your settings and try again.', 1;
+        SELECT @ReportName=ReportName FROM dbo.Reports WITH (UPDLOCK,HOLDLOCK)
+        WHERE Report_ID=@Report AND isSystemReport=0;
+    END
+    ELSE
+        SELECT @ReportName=ReportName FROM dbo.Reports WHERE Report_ID=@Report AND isSystemReport=0;
+
+    IF NOT EXISTS (SELECT 1 FROM dbo.Reports WHERE Report_ID=@Report AND isSystemReport=0)
+    BEGIN
+        SET @Incomplete=1;
+        THROW 50101, 'Start by selecting the custom report you want to manage.', 1;
+    END;
+    IF @Task NOT IN (N'CREATE',N'ADDVALUES',N'HIDEVALUES',N'SHOWVALUES',N'RENAMEVALUE',N'RENAMELABEL',N'HIDEPARAMETER',N'SHOWPARAMETER')
+        THROW 50102, 'Choose an action from the Action list.', 1;
+
+    IF @Task=N'CREATE'
+    BEGIN
+        IF @Name=N''
+        BEGIN
+            SET @Incomplete=1;
+            THROW 50103, 'Enter the SSRS parameter name, for example pDisplayMode. The name must already exist in your custom RDL.', 1;
+        END;
+        IF @Name COLLATE Latin1_General_100_BIN2 LIKE N'%[^A-Za-z0-9_]%'
+           OR LEFT(@Name,1) COLLATE Latin1_General_100_BIN2 LIKE N'[^A-Za-z_]'
+            THROW 50104, 'Use letters, numbers and underscores for the SSRS name; start with a letter or underscore.', 1;
+        IF (SELECT COUNT(*) FROM dbo.ReportParameter rp JOIN dbo.ReportParameterBank b ON b.ReportParameterBank_ID=rp.ReportParameterBank_ID
+            WHERE rp.Report_ID=@Report AND b.ReportParameterName=@Name)&gt;1
+            THROW 50105, 'This report has more than one parameter with that SSRS name. Resolve the duplicate definitions before editing.', 1;
+        SELECT @RP=rp.ReportParameter_ID,@Bank=rp.ReportParameterBank_ID
+        FROM dbo.ReportParameter rp JOIN dbo.ReportParameterBank b ON b.ReportParameterBank_ID=rp.ReportParameterBank_ID
+        WHERE rp.Report_ID=@Report AND b.ReportParameterName=@Name;
+        IF @Bank IS NOT NULL SET @AlreadyExists=1;
+    END
+    ELSE
+    BEGIN
+        SELECT @Bank=rp.ReportParameterBank_ID
+        FROM dbo.ReportParameter rp
+        WHERE rp.ReportParameter_ID=@RP AND rp.Report_ID=@Report;
+        IF @Bank IS NULL
+        BEGIN
+            SET @Incomplete=1;
+            THROW 50106, 'Select the existing parameter you want to update.', 1;
+        END;
+    END;
+
+    IF @Bank IS NOT NULL
+    BEGIN
+        SELECT @Name=b.ReportParameterName,@Label=b.Label,@Type=b.[Type],@ParameterHidden=ISNULL(rp.IsHidden,0)
+        FROM dbo.ReportParameter rp JOIN dbo.ReportParameterBank b ON b.ReportParameterBank_ID=rp.ReportParameterBank_ID
+        WHERE rp.ReportParameter_ID=@RP AND rp.Report_ID=@Report;
+        SET @OldParameterHidden=@ParameterHidden;
+        IF @Task IN (N'ADDVALUES',N'HIDEVALUES',N'SHOWVALUES',N'RENAMEVALUE') AND @Type&lt;&gt;0
+            THROW 50107, 'Value actions apply to dropdown lists. Calendar, checkbox and text inputs keep their existing CORE behavior.', 1;
+        IF @VisibilityOnly=0
+        BEGIN
+            INSERT INTO #Choices
+            SELECT ReportParameterBankDetail_ID,StringValue,cCompareStringValue,ISNULL(SortOrder,0),ISNULL(IsDefault,0),ISNULL(IsDefault,0),0,0,0,N''
+            FROM dbo.ReportParameterBankDetail WHERE ReportParameterBank_ID=@Bank;
+            IF OBJECT_ID(N'dbo.CustomReportParameterValueArchive',N'U') IS NOT NULL
+            BEGIN
+                IF COL_LENGTH(N'dbo.CustomReportParameterValueArchive',N'HiddenValue_ID') IS NULL
+                   OR COL_LENGTH(N'dbo.CustomReportParameterValueArchive',N'ReportParameter_ID') IS NULL
+                   OR COL_LENGTH(N'dbo.CustomReportParameterValueArchive',N'WasDefault') IS NULL
+                    THROW 50108, 'The hidden-value archive has an incompatible structure. Ask your database administrator to check it.', 1;
+                EXEC sys.sp_executesql N'
+                    INSERT INTO #Choices
+                    SELECT HiddenValue_ID,StringValue,cCompareStringValue,SortOrder,0,0,1,1,0,N''''
+                    FROM dbo.CustomReportParameterValueArchive WHERE ReportParameter_ID=@SelectedRP;',
+                    N'@SelectedRP UNIQUEIDENTIFIER',@SelectedRP=@RP;
+            END;
+        END;
+    END;
+
+    IF @Task=N'CREATE' AND @AlreadyExists=0
+    BEGIN
+        IF @Type IS NULL OR @Type NOT IN (0,1,7,12)
+            THROW 50109, 'Choose Dropdown list, Calendar date, Checkbox or Text box.', 1;
+        IF (COL_LENGTH('dbo.ReportParameterBank','ReportParameterName')&gt;0 AND DATALENGTH(@Name)&gt;COL_LENGTH('dbo.ReportParameterBank','ReportParameterName'))
+            OR (COL_LENGTH('dbo.ReportParameterBank','Label')&gt;0 AND DATALENGTH(@Label)&gt;COL_LENGTH('dbo.ReportParameterBank','Label'))
+            OR (COL_LENGTH('dbo.ReportParameterBank','cCompareLabel')&gt;0 AND DATALENGTH(@Label)&gt;COL_LENGTH('dbo.ReportParameterBank','cCompareLabel'))
+            THROW 50110, 'The parameter name or CORE label is longer than the database allows.', 1;
+        IF @Type=0
+        BEGIN
+            INSERT INTO #Incoming
+            SELECT CONVERT(INT,[key]),LTRIM(RTRIM([value]))
+            FROM OPENJSON(N'["'+REPLACE(STRING_ESCAPE(ISNULL(@NewValues,N''),'json'),N',',N'","')+N'"]');
+        END
+        ELSE IF @Type=7
+        BEGIN
+            INSERT INTO #Incoming VALUES (0,N'True'),(1,N'False');
+            IF @Default=N'' SET @Default=N'False';
+        END
+        ELSE
+        BEGIN
+            INSERT INTO #Incoming VALUES (0,N'1');
+        END;
+    END
+    ELSE IF @Task=N'ADDVALUES'
+    BEGIN
+        INSERT INTO #Incoming
+        SELECT CONVERT(INT,[key]),LTRIM(RTRIM([value]))
+        FROM OPENJSON(N'["'+REPLACE(STRING_ESCAPE(ISNULL(@NewValues,N''),'json'),N',',N'","')+N'"]');
+    END;
+
+    IF EXISTS (SELECT 1 FROM #Incoming WHERE StringValue=N'')
+        THROW 50112, 'Enter choices separated by commas, for example Summary,Detail. Remove empty choices and trailing commas.', 1;
+    IF EXISTS (SELECT StringValue FROM #Incoming GROUP BY StringValue HAVING COUNT(*)&gt;1)
+        THROW 50113, 'Each new choice must be unique. Remove repeated values from the list.', 1;
+    IF @Task IN (N'ADDVALUES',N'HIDEVALUES',N'SHOWVALUES',N'RENAMEVALUE') AND EXISTS (SELECT StringValue FROM #Choices GROUP BY StringValue HAVING COUNT(*)&gt;1)
+        THROW 50114, 'This parameter has duplicate saved choices, including its hidden choices. Resolve the duplicates before changing its values.', 1;
+    IF EXISTS (SELECT 1 FROM #Incoming WHERE
+        (COL_LENGTH('dbo.ReportParameterBankDetail','StringValue')&gt;0 AND DATALENGTH(StringValue)&gt;COL_LENGTH('dbo.ReportParameterBankDetail','StringValue'))
+        OR (COL_LENGTH('dbo.ReportParameterBankDetail','cCompareStringValue')&gt;0 AND DATALENGTH(StringValue)&gt;COL_LENGTH('dbo.ReportParameterBankDetail','cCompareStringValue')))
+        THROW 50115, 'One of the new values is longer than the database allows.', 1;
+
+    IF (@Task=N'CREATE' AND @AlreadyExists=0) OR @Task=N'ADDVALUES'
+    BEGIN
+        SELECT @Order=ISNULL(MAX(ValueOrder),-1)+1 FROM #Choices;
+        SELECT @Skipped=COUNT(*) FROM #Incoming i WHERE EXISTS(SELECT 1 FROM #Choices c WHERE c.StringValue=i.StringValue AND c.IsHidden=0);
+        SELECT @HiddenSkipped=COUNT(*) FROM #Incoming i WHERE EXISTS(SELECT 1 FROM #Choices c WHERE c.StringValue=i.StringValue AND c.IsHidden=1);
+        INSERT INTO #Choices
+        SELECT NEWID(),i.StringValue,i.StringValue,@Order+i.ValueOrder,0,0,0,0,1,N'Will add'
+        FROM #Incoming i WHERE NOT EXISTS(SELECT 1 FROM #Choices c WHERE c.StringValue=i.StringValue);
+        SELECT @Affected=COUNT(*) FROM #Choices WHERE IsNew=1;
+        IF @Skipped&gt;0 SET @Notes=CONCAT(@Skipped,N' existing visible choice(s) will be kept. ');
+        IF @HiddenSkipped&gt;0 SET @Notes=CONCAT(@Notes,@HiddenSkipped,N' choice(s) are already hidden. Use Restore hidden dropdown choices to restore them. ');
+        IF @Default&lt;&gt;N'' AND NOT EXISTS(SELECT 1 FROM #Choices WHERE StringValue=@Default AND IsHidden=0)
+            THROW 50116, 'The automatic default could not be matched to a visible choice. Review the parameter choices.', 1;
+    END;
+
+    IF @Task IN (N'HIDEVALUES',N'SHOWVALUES',N'RENAMEVALUE')
+    BEGIN
+        /* Picker values are hex-encoded Unicode, so punctuation and commas cannot split a choice. */
+        INSERT INTO #Selected
+        SELECT DISTINCT CONVERT(NVARCHAR(MAX),TRY_CONVERT(VARBINARY(MAX),SUBSTRING([value],3,LEN([value])),2))
+        FROM OPENJSON(N'["'+REPLACE(STRING_ESCAPE(ISNULL(@SelectedValuesCsv,N''),'json'),N',',N'","')+N'"]')
+        WHERE LEFT([value],2)=N'V|' AND TRY_CONVERT(VARBINARY(MAX),SUBSTRING([value],3,LEN([value])),2) IS NOT NULL;
+        IF NOT EXISTS(SELECT 1 FROM #Selected)
+        BEGIN
+            SET @Incomplete=1;
+            THROW 50117, 'Select the choices to update. For Rename a dropdown choice, select exactly one choice.', 1;
+        END;
+        IF EXISTS(SELECT 1 FROM #Selected s WHERE NOT EXISTS(SELECT 1 FROM #Choices c WHERE c.StringValue=s.StringValue))
+            THROW 50118, 'A selected choice no longer exists. Reselect the parameter and preview again.', 1;
+        IF @Task=N'HIDEVALUES'
+        BEGIN
+            UPDATE c SET IsHidden=1,IsDefault=0,ChangeDisplay=N'Will hide'
+            FROM #Choices c WHERE c.OldHidden=0 AND EXISTS(SELECT 1 FROM #Selected s WHERE s.StringValue=c.StringValue);
+            SELECT @Affected=COUNT(*) FROM #Choices WHERE OldHidden=0 AND IsHidden=1;
+            IF NOT EXISTS(SELECT 1 FROM #Choices WHERE IsHidden=0)
+                THROW 50119, 'Keep at least one visible choice. Clear one selection before hiding these values.', 1;
+            SET @Notes=N'Use Restore hidden dropdown choices to bring choices back. If you hide the default, the first remaining choice becomes the default.';
+        END
+        ELSE IF @Task=N'SHOWVALUES'
+        BEGIN
+            UPDATE c SET IsHidden=0,ChangeDisplay=N'Will show'
+            FROM #Choices c WHERE c.OldHidden=1 AND EXISTS(SELECT 1 FROM #Selected s WHERE s.StringValue=c.StringValue);
+            SELECT @Affected=COUNT(*) FROM #Choices WHERE OldHidden=1 AND IsHidden=0;
+            SET @Notes=N'Restored choices return to their saved positions. The current visible default is kept.';
+        END;
+        SET @Default=N'';
+    END;
+
+    IF @Task IN (N'RENAMEVALUE',N'RENAMELABEL')
+    BEGIN
+        IF @Rename=N''
+        BEGIN
+            SET @Incomplete=1;
+            THROW 50123, 'Enter the replacement text in Rename only: new name.', 1;
+        END;
+        IF @Task=N'RENAMEVALUE'
+        BEGIN
+            IF (SELECT COUNT(*) FROM #Selected)&lt;&gt;1
+                THROW 50124, 'Clear the choices selection, then select exactly one choice to rename. Do not use Select All.', 1;
+            SELECT @RenameChoice=c.ChoiceID,@OldValue=c.StringValue,@RenameHidden=c.IsHidden
+            FROM #Choices c JOIN #Selected s ON s.StringValue=c.StringValue;
+            IF EXISTS(SELECT 1 FROM #Choices WHERE ChoiceID&lt;&gt;@RenameChoice AND StringValue=@Rename)
+                THROW 50125, 'That name is already used by a visible or hidden choice. Enter a unique replacement.', 1;
+            IF (COL_LENGTH('dbo.ReportParameterBankDetail','StringValue')&gt;0 AND DATALENGTH(@Rename)&gt;COL_LENGTH('dbo.ReportParameterBankDetail','StringValue'))
+               OR (COL_LENGTH('dbo.ReportParameterBankDetail','cCompareStringValue')&gt;0 AND DATALENGTH(@Rename)&gt;COL_LENGTH('dbo.ReportParameterBankDetail','cCompareStringValue'))
+               OR (@RenameHidden=1 AND COL_LENGTH('dbo.CustomReportParameterValueArchive','StringValue')&gt;0 AND DATALENGTH(@Rename)&gt;COL_LENGTH('dbo.CustomReportParameterValueArchive','StringValue'))
+               OR (@RenameHidden=1 AND COL_LENGTH('dbo.CustomReportParameterValueArchive','cCompareStringValue')&gt;0 AND DATALENGTH(@Rename)&gt;COL_LENGTH('dbo.CustomReportParameterValueArchive','cCompareStringValue'))
+                THROW 50126, 'The replacement choice is longer than the database allows.', 1;
+            IF DATALENGTH(@Rename)&lt;&gt;DATALENGTH(@OldValue) OR CONVERT(VARBINARY(MAX),@Rename)&lt;&gt;CONVERT(VARBINARY(MAX),@OldValue)
+            BEGIN
+                UPDATE #Choices SET StringValue=@Rename,CompareValue=@Rename,ChangeDisplay=N'Will rename'
+                WHERE ChoiceID=@RenameChoice;
+                SET @Affected=1;
+                SET @ChangeCount=1;
+            END;
+            SET @Notes=N'The choice keeps its position, visibility and default setting. This changes the value sent to the target report; update any conditions that use the old text if needed.';
+        END
+        ELSE
+        BEGIN
+            SET @OldLabel=COALESCE(NULLIF(@Label,N''),@Name);
+            IF (COL_LENGTH('dbo.ReportParameterBank','Label')&gt;0 AND DATALENGTH(@Rename)&gt;COL_LENGTH('dbo.ReportParameterBank','Label'))
+               OR (COL_LENGTH('dbo.ReportParameterBank','cCompareLabel')&gt;0 AND DATALENGTH(@Rename)&gt;COL_LENGTH('dbo.ReportParameterBank','cCompareLabel'))
+                THROW 50127, 'The new name shown in CORE is longer than the database allows.', 1;
+            IF DATALENGTH(@Rename)&lt;&gt;DATALENGTH(ISNULL(@Label,N'')) OR CONVERT(VARBINARY(MAX),@Rename)&lt;&gt;CONVERT(VARBINARY(MAX),ISNULL(@Label,N''))
+            BEGIN
+                SET @Label=@Rename;
+                SET @Affected=1;
+                SET @ChangeCount=1;
+            END;
+            SET @Notes=N'Only the name shown in CORE changes. The internal SSRS name, input type, choices, defaults and parameter visibility stay the same.';
+        END;
+    END;
+
+    IF @VisibilityOnly=1
+    BEGIN
+        IF @ParameterHidden&lt;&gt;@TargetParameterHidden
+        BEGIN
+            SET @Affected=1;
+            SET @ChangeCount=1;
+        END;
+        SET @Notes=N'This changes the visibility of the entire parameter input in CORE. Its name, choices, default and display order are kept.';
+    END;
+
+    IF @AlreadyExists=0 AND @VisibilityOnly=0 AND @Task NOT IN (N'RENAMEVALUE',N'RENAMELABEL')
+    BEGIN
+        /* Keep a surviving default, otherwise select the first visible choice. */
+        IF @Default=N'' SELECT TOP (1) @Default=StringValue FROM #Choices WHERE IsHidden=0 ORDER BY IsDefault DESC,ValueOrder,ChoiceID;
+        UPDATE #Choices SET IsDefault=CASE WHEN IsHidden=0 AND StringValue=@Default THEN 1 ELSE 0 END;
+        UPDATE #Choices SET ChangeDisplay=N'Default changes' WHERE ChangeDisplay=N'' AND IsDefault&lt;&gt;OriginalDefault;
+        SELECT @ChangeCount=COUNT(*) FROM #Choices WHERE IsNew=1 OR IsHidden&lt;&gt;OldHidden OR IsDefault&lt;&gt;OriginalDefault;
+        IF NOT EXISTS(SELECT 1 FROM #Choices WHERE IsHidden=0) THROW 50120, 'A dropdown needs at least one visible choice.', 1;
+        IF EXISTS(SELECT 1 FROM #Choices WHERE ValueOrder&gt;32767 OR ValueOrder&lt;0)
+            THROW 50121, 'This parameter has reached the supported choice order limit.', 1;
+    END;
+
+    IF @ApplyChanges=1 AND @AlreadyExists=0 AND @ChangeCount&gt;0
+    BEGIN
+        IF @Task=N'CREATE'
+        BEGIN
+            SELECT @Order=ISNULL(MAX(CONVERT(INT,SortOrder)),0)+1 FROM dbo.ReportParameter WHERE Report_ID=@Report;
+            IF @Order&gt;32767 THROW 50122, 'This report has reached the supported parameter display order limit.', 1;
+            SET @Bank=NEWID(); SET @RP=NEWID();
+            INSERT INTO dbo.ReportParameterBank(ReportParameterBank_ID,ReportParameterName,Label,[Type],cCompareLabel)
+            VALUES(@Bank,@Name,@Label,@Type,@Label);
+            INSERT INTO dbo.ReportParameter(ReportParameter_ID,Report_ID,ReportParameterBank_ID,SortOrder,IsHidden)
+            VALUES(@RP,@Report,@Bank,CONVERT(SMALLINT,@Order),0);
+        END
+        ELSE
+        BEGIN
+            /* Isolate this parameter's definition before touching a shared bank. */
+            IF @VisibilityOnly=0 AND (@Task&lt;&gt;N'RENAMEVALUE' OR @RenameHidden=0)
+               AND EXISTS(SELECT 1 FROM dbo.ReportParameter WITH (UPDLOCK,HOLDLOCK) WHERE ReportParameterBank_ID=@Bank AND ReportParameter_ID&lt;&gt;@RP)
+            BEGIN
+                DECLARE @PrivateBank UNIQUEIDENTIFIER=NEWID();
+                INSERT INTO dbo.ReportParameterBank(ReportParameterBank_ID,ReportParameterName,Label,[Type],cCompareLabel)
+                SELECT @PrivateBank,ReportParameterName,Label,[Type],cCompareLabel FROM dbo.ReportParameterBank WHERE ReportParameterBank_ID=@Bank;
+                INSERT INTO dbo.ReportParameterBankDetail(ReportParameterBankDetail_ID,ReportParameterBank_ID,StringValue,cCompareStringValue,SortOrder,IsDefault)
+                SELECT NEWID(),@PrivateBank,StringValue,cCompareStringValue,SortOrder,IsDefault FROM dbo.ReportParameterBankDetail WHERE ReportParameterBank_ID=@Bank;
+                UPDATE dbo.ReportParameter SET ReportParameterBank_ID=@PrivateBank WHERE ReportParameter_ID=@RP AND Report_ID=@Report;
+                SET @Bank=@PrivateBank;
+            END;
+        END;
+
+        IF @VisibilityOnly=1
+        BEGIN
+            UPDATE dbo.ReportParameter SET IsHidden=@TargetParameterHidden
+            WHERE ReportParameter_ID=@RP AND Report_ID=@Report
+              AND ISNULL(IsHidden,0)=@OldParameterHidden;
+            IF @@ROWCOUNT&lt;&gt;1 THROW 50130, 'The parameter changed while saving. Reselect it and preview again.', 1;
+        END
+        ELSE IF @Task=N'RENAMELABEL'
+        BEGIN
+            UPDATE dbo.ReportParameterBank SET Label=@Rename,cCompareLabel=@Rename
+            WHERE ReportParameterBank_ID=@Bank;
+            IF @@ROWCOUNT&lt;&gt;1 THROW 50128, 'The parameter changed while saving. Preview again before retrying.', 1;
+        END
+        ELSE IF @Task=N'RENAMEVALUE'
+        BEGIN
+            IF @RenameHidden=1
+                EXEC sys.sp_executesql N'
+                    UPDATE dbo.CustomReportParameterValueArchive SET StringValue=@NewText,cCompareStringValue=@NewText
+                    WHERE ReportParameter_ID=@SelectedRP AND HiddenValue_ID=@SelectedChoice;
+                    SET @ChangedRows=@@ROWCOUNT;',
+                    N'@SelectedRP UNIQUEIDENTIFIER,@SelectedChoice UNIQUEIDENTIFIER,@NewText NVARCHAR(MAX),@ChangedRows INT OUTPUT',
+                    @SelectedRP=@RP,@SelectedChoice=@RenameChoice,@NewText=@Rename,@ChangedRows=@RenamedRows OUTPUT;
+            ELSE
+            BEGIN
+                UPDATE dbo.ReportParameterBankDetail SET StringValue=@Rename,cCompareStringValue=@Rename
+                WHERE ReportParameterBank_ID=@Bank AND StringValue=@OldValue;
+                SET @RenamedRows=@@ROWCOUNT;
+            END;
+            IF @RenamedRows&lt;&gt;1 THROW 50129, 'The selected choice changed while saving. Reselect it and preview again.', 1;
+        END
+        ELSE
+        BEGIN
+            IF @Task=N'HIDEVALUES' AND @Affected&gt;0
+            BEGIN
+                IF OBJECT_ID(N'dbo.CustomReportParameterValueArchive',N'U') IS NULL
+                BEGIN
+                    EXEC sys.sp_executesql N'
+                        CREATE TABLE dbo.CustomReportParameterValueArchive (
+                            HiddenValue_ID UNIQUEIDENTIFIER NOT NULL CONSTRAINT PK_CustomReportParameterValueArchive PRIMARY KEY,
+                            ReportParameter_ID UNIQUEIDENTIFIER NOT NULL,
+                            StringValue NVARCHAR(MAX) COLLATE DATABASE_DEFAULT NOT NULL,
+                            cCompareStringValue NVARCHAR(MAX) NULL,
+                            SortOrder INT NOT NULL,
+                            WasDefault BIT NOT NULL,
+                            HiddenAt DATETIME2(7) NOT NULL
+                        );
+                        CREATE INDEX IX_CustomReportParameterValueArchive_Parameter
+                        ON dbo.CustomReportParameterValueArchive(ReportParameter_ID);';
+                END;
+                EXEC sys.sp_executesql N'
+                    INSERT INTO dbo.CustomReportParameterValueArchive
+                        (HiddenValue_ID,ReportParameter_ID,StringValue,cCompareStringValue,SortOrder,WasDefault,HiddenAt)
+                    SELECT NEWID(),@SelectedRP,d.StringValue,d.cCompareStringValue,ISNULL(d.SortOrder,0),ISNULL(d.IsDefault,0),SYSUTCDATETIME()
+                    FROM dbo.ReportParameterBankDetail d JOIN #Choices c ON c.StringValue=d.StringValue
+                    WHERE d.ReportParameterBank_ID=@SelectedBank AND c.OldHidden=0 AND c.IsHidden=1;',
+                    N'@SelectedRP UNIQUEIDENTIFIER,@SelectedBank UNIQUEIDENTIFIER',@SelectedRP=@RP,@SelectedBank=@Bank;
+                DELETE d FROM dbo.ReportParameterBankDetail d JOIN #Choices c ON c.StringValue=d.StringValue
+                WHERE d.ReportParameterBank_ID=@Bank AND c.OldHidden=0 AND c.IsHidden=1;
+            END;
+
+            INSERT INTO dbo.ReportParameterBankDetail(ReportParameterBankDetail_ID,ReportParameterBank_ID,StringValue,cCompareStringValue,SortOrder,IsDefault)
+            SELECT NEWID(),@Bank,StringValue,CompareValue,ValueOrder,IsDefault FROM #Choices
+            WHERE IsNew=1 OR (OldHidden=1 AND IsHidden=0);
+
+            IF @Task=N'SHOWVALUES' AND @Affected&gt;0
+            BEGIN
+                EXEC sys.sp_executesql N'
+                    DELETE a FROM dbo.CustomReportParameterValueArchive a JOIN #Choices c ON c.StringValue=a.StringValue
+                    WHERE a.ReportParameter_ID=@SelectedRP AND c.OldHidden=1 AND c.IsHidden=0;',
+                    N'@SelectedRP UNIQUEIDENTIFIER',@SelectedRP=@RP;
+            END;
+            UPDATE d SET IsDefault=c.IsDefault
+            FROM dbo.ReportParameterBankDetail d JOIN #Choices c ON c.StringValue=d.StringValue
+            WHERE d.ReportParameterBank_ID=@Bank AND c.IsHidden=0;
+        END;
+
+        /* Read the committed-intent state in this same batch. A read failure rolls everything back. */
+        IF @VisibilityOnly=0
+        BEGIN
+        INSERT INTO #ChangeLog SELECT StringValue,
+            CASE WHEN IsNew=1 THEN N'Added' WHEN OldHidden=0 AND IsHidden=1 THEN N'Hidden'
+                 WHEN OldHidden=1 AND IsHidden=0 THEN N'Shown'
+                 WHEN @Task=N'RENAMEVALUE' AND ChoiceID=@RenameChoice THEN N'Renamed'
+                 WHEN OriginalDefault&lt;&gt;IsDefault THEN N'Default updated' ELSE N'' END
+        FROM #Choices;
+        DELETE FROM #Choices;
+        INSERT INTO #Choices
+        SELECT ReportParameterBankDetail_ID,StringValue,cCompareStringValue,ISNULL(SortOrder,0),ISNULL(IsDefault,0),ISNULL(IsDefault,0),0,0,0,N''
+        FROM dbo.ReportParameterBankDetail WHERE ReportParameterBank_ID=@Bank;
+        IF OBJECT_ID(N'dbo.CustomReportParameterValueArchive',N'U') IS NOT NULL
+            EXEC sys.sp_executesql N'
+                INSERT INTO #Choices
+                SELECT HiddenValue_ID,StringValue,cCompareStringValue,SortOrder,0,0,1,1,0,N''''
+                FROM dbo.CustomReportParameterValueArchive WHERE ReportParameter_ID=@SelectedRP;',
+                N'@SelectedRP UNIQUEIDENTIFIER',@SelectedRP=@RP;
+        UPDATE c SET ChangeDisplay=l.ChangeDisplay FROM #Choices c JOIN #ChangeLog l ON l.StringValue=c.StringValue;
+        END;
+        SELECT @Label=b.Label,@ParameterHidden=ISNULL(rp.IsHidden,0)
+        FROM dbo.ReportParameter rp JOIN dbo.ReportParameterBank b ON b.ReportParameterBank_ID=rp.ReportParameterBank_ID
+        WHERE rp.ReportParameter_ID=@RP AND rp.Report_ID=@Report;
+        COMMIT TRANSACTION;
+        SET @Saved=1;
+    END
+    ELSE IF @ApplyChanges=1
+        COMMIT TRANSACTION;
+END TRY
+BEGIN CATCH
+    IF XACT_STATE()&lt;&gt;0 ROLLBACK TRANSACTION;
+    SET @Saved=0;
+    IF @VisibilityOnly=1 SET @ParameterHidden=@OldParameterHidden;
+    IF @Task=N'RENAMELABEL' AND @OldLabel&lt;&gt;N'' SET @Label=@OldLabel;
+    SET @Error=ERROR_MESSAGE();
+END CATCH;
+
+DECLARE @Status NVARCHAR(20)=CASE WHEN @Error&lt;&gt;N'' AND @Incomplete=1 THEN N'START'
+    WHEN @Error&lt;&gt;N'' THEN N'ERROR' WHEN @AlreadyExists=1 THEN N'EXISTS'
+    WHEN @Saved=1 THEN N'SAVED' WHEN @ChangeCount=0 THEN N'UNCHANGED' ELSE N'PREVIEW' END;
+DECLARE @ActionLabel NVARCHAR(50)=CASE @Task WHEN N'CREATE' THEN N'Create parameter' WHEN N'ADDVALUES' THEN N'Add dropdown choices'
+    WHEN N'HIDEVALUES' THEN N'Hide dropdown choices' WHEN N'SHOWVALUES' THEN N'Restore hidden dropdown choices'
+    WHEN N'RENAMEVALUE' THEN N'Rename a dropdown choice' WHEN N'RENAMELABEL' THEN N'Rename parameter display name (CORE)'
+    WHEN N'HIDEPARAMETER' THEN N'Hide entire parameter in CORE' WHEN N'SHOWPARAMETER' THEN N'Show entire parameter in CORE' ELSE N'Choose an action' END;
+SET @Message=CASE
+    WHEN @Error&lt;&gt;N'' THEN CASE WHEN @ApplyChanges=1 THEN N'Nothing was saved. ' ELSE N'' END+@Error
+    WHEN @AlreadyExists=1 THEN N'That SSRS name already exists on this report. Its saved settings are shown below. Choose a value action to manage its choices.'
+    WHEN @VisibilityOnly=1 AND @ChangeCount=0 THEN CONCAT(N'This parameter is already ',CASE WHEN @TargetParameterHidden=1 THEN N'hidden' ELSE N'visible' END,N' in CORE. No changes are needed.')
+    WHEN @VisibilityOnly=1 THEN CONCAT(CASE WHEN @Saved=1 THEN N'Saved: "' ELSE N'Preview: "' END,COALESCE(NULLIF(@Label,N''),@Name),
+        CASE WHEN @Saved=1 THEN N'" is now ' ELSE N'" will be ' END,CASE WHEN @TargetParameterHidden=1 THEN N'hidden' ELSE N'visible' END,
+        N' in CORE.',CASE WHEN @Saved=0 THEN N' Nothing has been saved.' ELSE N'' END)
+    WHEN @ChangeCount=0 AND @Task IN(N'RENAMEVALUE',N'RENAMELABEL') THEN N'The replacement text is the same as the current name. No changes are needed.'
+    WHEN @Task=N'RENAMEVALUE' THEN CONCAT(CASE WHEN @Saved=1 THEN N'Saved: dropdown choice renamed from "' ELSE N'Preview: dropdown choice will change from "' END,@OldValue,N'" to "',@Rename,N'".',CASE WHEN @Saved=0 THEN N' Nothing has been saved.' ELSE N'' END)
+    WHEN @Task=N'RENAMELABEL' THEN CONCAT(CASE WHEN @Saved=1 THEN N'Saved: name shown in CORE changed from "' ELSE N'Preview: name shown in CORE will change from "' END,@OldLabel,N'" to "',@Rename,N'".',CASE WHEN @Saved=0 THEN N' Nothing has been saved.' ELSE N'' END)
+    WHEN @Saved=1 AND @Task=N'CREATE' THEN CONCAT(@Label,N' was created. Its saved settings are shown below.')
+    WHEN @Saved=1 THEN N'Your changes were saved. The list below shows the current settings.'
+    WHEN @ChangeCount=0 THEN N'Nothing needs to change. The requested values are already in that state.'
+    ELSE N'Nothing has been saved. Review the result below, then choose Save changes in step 3 and run the report.' END;
+DECLARE @Visible INT=(SELECT COUNT(*) FROM #Choices WHERE IsHidden=0);
+DECLARE @Hidden INT=(SELECT COUNT(*) FROM #Choices WHERE IsHidden=1);
+DECLARE @DefaultSummary NVARCHAR(MAX)=(SELECT TOP (1) StringValue FROM #Choices WHERE IsHidden=0 AND IsDefault=1 ORDER BY ValueOrder,ChoiceID);
+IF NOT EXISTS(SELECT 1 FROM #Choices)
+    INSERT INTO #Choices VALUES(NEWID(),N'No choices to display',N'',0,0,0,0,0,0,N'');
+SELECT @Status AS ResultStatus,@Message AS UserMessage,@Notes AS Notes,@ActionLabel AS ActionLabel,
+    @ReportName AS ReportName,@Name AS ParameterName,@Label AS ParameterLabel,
+    CASE WHEN @Task=N'RENAMEVALUE' THEN @OldValue WHEN @Task=N'RENAMELABEL' THEN @OldLabel ELSE N'' END AS RenameBefore,
+    @Rename AS RenameAfter,
+    CASE WHEN @OldParameterHidden=1 THEN N'Hidden in CORE' ELSE N'Visible in CORE' END AS ParameterVisibilityBefore,
+    CASE WHEN @TargetParameterHidden=1 THEN N'Hidden in CORE' ELSE N'Visible in CORE' END AS ParameterVisibilityAfter,
+    CASE @Type WHEN 0 THEN N'Dropdown list' WHEN 1 THEN N'Calendar date' WHEN 7 THEN N'Checkbox' WHEN 12 THEN N'Text box' ELSE N'' END AS InputType,
+    CASE WHEN @ParameterHidden=1 THEN N'This entire parameter is currently hidden in CORE.' ELSE N'' END AS ParameterNote,
+    @Visible AS VisibleCount,@Hidden AS HiddenCount,@Affected AS AffectedCount,@ChangeCount AS ChangeCount,
+    CASE @Type WHEN 1 THEN N'Managed by CORE' WHEN 12 THEN N'Entered when run' ELSE ISNULL(@DefaultSummary,N'None') END AS DefaultSummary,
+    CONVERT(INT,ROW_NUMBER() OVER(ORDER BY c.IsHidden,c.ValueOrder,c.StringValue,c.ChoiceID)) AS RowNumber,
+    CASE WHEN @Type IN(1,12) THEN N'User enters a value in CORE' ELSE c.StringValue END AS ValueDisplay,
+    CASE WHEN c.IsHidden=1 THEN N'Hidden' ELSE N'Visible' END AS VisibilityDisplay,
+    CASE WHEN @Type=1 THEN N'CORE managed' WHEN @Type=12 THEN N'When run' WHEN c.IsDefault=1 THEN N'Yes' ELSE N'' END AS DefaultDisplay,
+    CASE WHEN c.ChangeDisplay=N'' THEN N'No change' ELSE c.ChangeDisplay END AS ChangeDisplay,
+    c.IsHidden,CONVERT(BIT,CASE WHEN c.ChangeDisplay&lt;&gt;N'' THEN 1 ELSE 0 END) AS IsChanged
+FROM #Choices c ORDER BY c.IsHidden,c.ValueOrder,c.StringValue,c.ChoiceID;</CommandText>
+        <Timeout>60</Timeout>
+      </Query>
+      <Fields>
+        <Field Name="ResultStatus">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>ResultStatus</DataField>
+        </Field>
+        <Field Name="UserMessage">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>UserMessage</DataField>
+        </Field>
+        <Field Name="Notes">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>Notes</DataField>
+        </Field>
+        <Field Name="ActionLabel">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>ActionLabel</DataField>
+        </Field>
+        <Field Name="ReportName">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>ReportName</DataField>
+        </Field>
+        <Field Name="ParameterName">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>ParameterName</DataField>
+        </Field>
+        <Field Name="ParameterLabel">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>ParameterLabel</DataField>
+        </Field>
+        <Field Name="InputType">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>InputType</DataField>
+        </Field>
+        <Field Name="ParameterNote">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>ParameterNote</DataField>
+        </Field>
+        <Field Name="VisibleCount">
+          <rd:TypeName>System.Int32</rd:TypeName>
+          <DataField>VisibleCount</DataField>
+        </Field>
+        <Field Name="HiddenCount">
+          <rd:TypeName>System.Int32</rd:TypeName>
+          <DataField>HiddenCount</DataField>
+        </Field>
+        <Field Name="AffectedCount">
+          <rd:TypeName>System.Int32</rd:TypeName>
+          <DataField>AffectedCount</DataField>
+        </Field>
+        <Field Name="ChangeCount">
+          <rd:TypeName>System.Int32</rd:TypeName>
+          <DataField>ChangeCount</DataField>
+        </Field>
+        <Field Name="DefaultSummary">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>DefaultSummary</DataField>
+        </Field>
+        <Field Name="RowNumber">
+          <rd:TypeName>System.Int32</rd:TypeName>
+          <DataField>RowNumber</DataField>
+        </Field>
+        <Field Name="ValueDisplay">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>ValueDisplay</DataField>
+        </Field>
+        <Field Name="VisibilityDisplay">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>VisibilityDisplay</DataField>
+        </Field>
+        <Field Name="DefaultDisplay">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>DefaultDisplay</DataField>
+        </Field>
+        <Field Name="ChangeDisplay">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>ChangeDisplay</DataField>
+        </Field>
+        <Field Name="IsHidden">
+          <rd:TypeName>System.Boolean</rd:TypeName>
+          <DataField>IsHidden</DataField>
+        </Field>
+        <Field Name="IsChanged">
+          <rd:TypeName>System.Boolean</rd:TypeName>
+          <DataField>IsChanged</DataField>
+        </Field>
+        <Field Name="RenameBefore">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>RenameBefore</DataField>
+        </Field>
+        <Field Name="RenameAfter">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>RenameAfter</DataField>
+        </Field>
+        <Field Name="ParameterVisibilityBefore">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>ParameterVisibilityBefore</DataField>
+        </Field>
+        <Field Name="ParameterVisibilityAfter">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>ParameterVisibilityAfter</DataField>
+        </Field>
+      </Fields>
+    </DataSet>
+  </DataSets>
+  <ReportSections>
+    <ReportSection>
+      <Body>
+        <ReportItems>
+          <Textbox Name="txtEyebrow">
+            <CanGrow>true</CanGrow>
+            <KeepTogether>true</KeepTogether>
+            <Paragraphs>
+              <Paragraph>
+                <TextRuns>
+                  <TextRun>
+                    <Value>BQE CORE  /  CUSTOM REPORTS</Value>
+                    <Style>
+                      <FontSize>8pt</FontSize>
+                      <FontWeight>Bold</FontWeight>
+                      <Color>#bde4e4</Color>
+                    </Style>
+                  </TextRun>
+                </TextRuns>
+                <Style>
+                  <TextAlign>Left</TextAlign>
+                </Style>
+              </Paragraph>
+            </Paragraphs>
+            <Top>0.1in</Top>
+            <Left>0.15in</Left>
+            <Height>0.3in</Height>
+            <Width>7.2in</Width>
+            <Style>
+              <Border>
+                <Style>None</Style>
+              </Border>
+              <BackgroundColor>#182e40</BackgroundColor>
+              <VerticalAlign>Middle</VerticalAlign>
+              <PaddingLeft>8pt</PaddingLeft>
+              <PaddingRight>8pt</PaddingRight>
+              <PaddingTop>5pt</PaddingTop>
+              <PaddingBottom>5pt</PaddingBottom>
+            </Style>
+          </Textbox>
+          <Textbox Name="txtNotes">
+            <CanGrow>true</CanGrow>
+            <KeepTogether>true</KeepTogether>
+            <Paragraphs>
+              <Paragraph>
+                <TextRuns>
+                  <TextRun>
+                    <Value>=First(Fields!Notes.Value, "dsResults")</Value>
+                    <Style>
+                      <FontSize>9pt</FontSize>
+                      <Color>#536c7d</Color>
+                    </Style>
+                  </TextRun>
+                </TextRuns>
+                <Style>
+                  <TextAlign>Left</TextAlign>
+                </Style>
+              </Paragraph>
+            </Paragraphs>
+            <Top>9.3in</Top>
+            <Left>0.15in</Left>
+            <Height>0.56in</Height>
+            <Width>7.2in</Width>
+            <ZIndex>1</ZIndex>
+            <Visibility>
+              <Hidden>=Len(First(Fields!Notes.Value, "dsResults")) = 0 Or Parameters!Task.Value = "RENAMELABEL" Or (Parameters!Task.Value = "HIDEPARAMETER" Or Parameters!Task.Value = "SHOWPARAMETER")</Hidden>
+            </Visibility>
+            <Style>
+              <Border>
+                <Style>None</Style>
+              </Border>
+              <BackgroundColor>White</BackgroundColor>
+              <VerticalAlign>Middle</VerticalAlign>
+              <PaddingLeft>8pt</PaddingLeft>
+              <PaddingRight>8pt</PaddingRight>
+              <PaddingTop>5pt</PaddingTop>
+              <PaddingBottom>5pt</PaddingBottom>
+            </Style>
+          </Textbox>
+          <Tablix Name="tblParameterValues">
+            <TablixBody>
+              <TablixColumns>
+                <TablixColumn>
+                  <Width>0.4in</Width>
+                </TablixColumn>
+                <TablixColumn>
+                  <Width>2.7in</Width>
+                </TablixColumn>
+                <TablixColumn>
+                  <Width>1in</Width>
+                </TablixColumn>
+                <TablixColumn>
+                  <Width>1.1in</Width>
+                </TablixColumn>
+                <TablixColumn>
+                  <Width>2in</Width>
+                </TablixColumn>
+              </TablixColumns>
+              <TablixRows>
+                <TablixRow>
+                  <Height>0.38in</Height>
+                  <TablixCells>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="hdr0">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>#</Value>
+                                  <Style>
+                                    <FontSize>8.5pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                    <Color>White</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Center</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <Style>
+                            <Border>
+                              <Style>None</Style>
+                            </Border>
+                            <BackgroundColor>#182e40</BackgroundColor>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingLeft>4pt</PaddingLeft>
+                            <PaddingRight>4pt</PaddingRight>
+                            <PaddingTop>5pt</PaddingTop>
+                            <PaddingBottom>5pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="hdr1">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>Choice / input</Value>
+                                  <Style>
+                                    <FontSize>8.5pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                    <Color>White</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Left</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <Style>
+                            <Border>
+                              <Style>None</Style>
+                            </Border>
+                            <BackgroundColor>#182e40</BackgroundColor>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingLeft>7pt</PaddingLeft>
+                            <PaddingRight>7pt</PaddingRight>
+                            <PaddingTop>5pt</PaddingTop>
+                            <PaddingBottom>5pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="hdr2">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>Visibility</Value>
+                                  <Style>
+                                    <FontSize>8.5pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                    <Color>White</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Left</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <Style>
+                            <Border>
+                              <Style>None</Style>
+                            </Border>
+                            <BackgroundColor>#182e40</BackgroundColor>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingLeft>7pt</PaddingLeft>
+                            <PaddingRight>7pt</PaddingRight>
+                            <PaddingTop>5pt</PaddingTop>
+                            <PaddingBottom>5pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="hdr3">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>Default</Value>
+                                  <Style>
+                                    <FontSize>8.5pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                    <Color>White</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Center</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <Style>
+                            <Border>
+                              <Style>None</Style>
+                            </Border>
+                            <BackgroundColor>#182e40</BackgroundColor>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingLeft>7pt</PaddingLeft>
+                            <PaddingRight>7pt</PaddingRight>
+                            <PaddingTop>5pt</PaddingTop>
+                            <PaddingBottom>5pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="hdr4">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>Change</Value>
+                                  <Style>
+                                    <FontSize>8.5pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                    <Color>White</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Left</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <Style>
+                            <Border>
+                              <Style>None</Style>
+                            </Border>
+                            <BackgroundColor>#182e40</BackgroundColor>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingLeft>7pt</PaddingLeft>
+                            <PaddingRight>7pt</PaddingRight>
+                            <PaddingTop>5pt</PaddingTop>
+                            <PaddingBottom>5pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                  </TablixCells>
+                </TablixRow>
+                <TablixRow>
+                  <Height>0.4in</Height>
+                  <TablixCells>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="val0">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Fields!RowNumber.Value</Value>
+                                  <Style>
+                                    <FontSize>9pt</FontSize>
+                                    <Color>=IIF(Fields!IsHidden.Value, "#617381", "#213E50")</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Center</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <Style>
+                            <Border>
+                              <Style>None</Style>
+                            </Border>
+                            <BackgroundColor>=IIF(Fields!IsChanged.Value, "#EAF6F3", IIF(Fields!IsHidden.Value, "#F0F2F5", IIF(RowNumber(Nothing) Mod 2 = 0, "#F6F8FA", "White")))</BackgroundColor>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingLeft>4pt</PaddingLeft>
+                            <PaddingRight>4pt</PaddingRight>
+                            <PaddingTop>5pt</PaddingTop>
+                            <PaddingBottom>5pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="val1">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Fields!ValueDisplay.Value</Value>
+                                  <Style>
+                                    <FontSize>9pt</FontSize>
+                                    <Color>=IIF(Fields!IsHidden.Value, "#617381", "#213E50")</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Left</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <Style>
+                            <Border>
+                              <Style>None</Style>
+                            </Border>
+                            <BackgroundColor>=IIF(Fields!IsChanged.Value, "#EAF6F3", IIF(Fields!IsHidden.Value, "#F0F2F5", IIF(RowNumber(Nothing) Mod 2 = 0, "#F6F8FA", "White")))</BackgroundColor>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingLeft>7pt</PaddingLeft>
+                            <PaddingRight>7pt</PaddingRight>
+                            <PaddingTop>5pt</PaddingTop>
+                            <PaddingBottom>5pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="val2">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Fields!VisibilityDisplay.Value</Value>
+                                  <Style>
+                                    <FontSize>9pt</FontSize>
+                                    <Color>=IIF(Fields!IsHidden.Value, "#617381", "#213E50")</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Left</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <Style>
+                            <Border>
+                              <Style>None</Style>
+                            </Border>
+                            <BackgroundColor>=IIF(Fields!IsChanged.Value, "#EAF6F3", IIF(Fields!IsHidden.Value, "#F0F2F5", IIF(RowNumber(Nothing) Mod 2 = 0, "#F6F8FA", "White")))</BackgroundColor>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingLeft>7pt</PaddingLeft>
+                            <PaddingRight>7pt</PaddingRight>
+                            <PaddingTop>5pt</PaddingTop>
+                            <PaddingBottom>5pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="val3">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Fields!DefaultDisplay.Value</Value>
+                                  <Style>
+                                    <FontSize>9pt</FontSize>
+                                    <Color>=IIF(Fields!IsHidden.Value, "#617381", "#213E50")</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Center</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <Style>
+                            <Border>
+                              <Style>None</Style>
+                            </Border>
+                            <BackgroundColor>=IIF(Fields!IsChanged.Value, "#EAF6F3", IIF(Fields!IsHidden.Value, "#F0F2F5", IIF(RowNumber(Nothing) Mod 2 = 0, "#F6F8FA", "White")))</BackgroundColor>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingLeft>7pt</PaddingLeft>
+                            <PaddingRight>7pt</PaddingRight>
+                            <PaddingTop>5pt</PaddingTop>
+                            <PaddingBottom>5pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="val4">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Fields!ChangeDisplay.Value</Value>
+                                  <Style>
+                                    <FontSize>9pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                    <Color>=IIF(Fields!IsHidden.Value, "#617381", "#213E50")</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Left</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <Style>
+                            <Border>
+                              <Style>None</Style>
+                            </Border>
+                            <BackgroundColor>=IIF(Fields!IsChanged.Value, "#EAF6F3", IIF(Fields!IsHidden.Value, "#F0F2F5", IIF(RowNumber(Nothing) Mod 2 = 0, "#F6F8FA", "White")))</BackgroundColor>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingLeft>7pt</PaddingLeft>
+                            <PaddingRight>7pt</PaddingRight>
+                            <PaddingTop>5pt</PaddingTop>
+                            <PaddingBottom>5pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                  </TablixCells>
+                </TablixRow>
+              </TablixRows>
+            </TablixBody>
+            <TablixColumnHierarchy>
+              <TablixMembers>
+                <TablixMember />
+                <TablixMember />
+                <TablixMember />
+                <TablixMember />
+                <TablixMember />
+              </TablixMembers>
+            </TablixColumnHierarchy>
+            <TablixRowHierarchy>
+              <TablixMembers>
+                <TablixMember>
+                  <KeepWithGroup>After</KeepWithGroup>
+                  <RepeatOnNewPage>true</RepeatOnNewPage>
+                </TablixMember>
+                <TablixMember>
+                  <Group Name="ParameterValueDetails" />
+                </TablixMember>
+              </TablixMembers>
+            </TablixRowHierarchy>
+            <DataSetName>dsResults</DataSetName>
+            <Top>8.38in</Top>
+            <Left>0.15in</Left>
+            <Height>0.78in</Height>
+            <Width>7.2in</Width>
+            <ZIndex>2</ZIndex>
+            <Visibility>
+              <Hidden>=Parameters!Task.Value = "RENAMELABEL" Or (Parameters!Task.Value = "HIDEPARAMETER" Or Parameters!Task.Value = "SHOWPARAMETER") Or First(Fields!ResultStatus.Value, "dsResults") = "ERROR" Or (First(Fields!VisibleCount.Value, "dsResults") + First(Fields!HiddenCount.Value, "dsResults") = 0)</Hidden>
+            </Visibility>
+            <Style>
+              <Border />
+            </Style>
+          </Tablix>
+          <Textbox Name="txtValuesTitle">
+            <CanGrow>true</CanGrow>
+            <KeepTogether>true</KeepTogether>
+            <Paragraphs>
+              <Paragraph>
+                <TextRuns>
+                  <TextRun>
+                    <Value>=IIF(First(Fields!ResultStatus.Value, "dsResults") = "PREVIEW", "Choices after saving", "Current choices")</Value>
+                    <Style>
+                      <FontSize>12pt</FontSize>
+                      <FontWeight>Bold</FontWeight>
+                      <Color>#213e50</Color>
+                    </Style>
+                  </TextRun>
+                </TextRuns>
+                <Style>
+                  <TextAlign>Left</TextAlign>
+                </Style>
+              </Paragraph>
+            </Paragraphs>
+            <Top>7.96in</Top>
+            <Left>0.15in</Left>
+            <Height>0.35in</Height>
+            <Width>7.2in</Width>
+            <ZIndex>3</ZIndex>
+            <Visibility>
+              <Hidden>=Parameters!Task.Value = "RENAMELABEL" Or (Parameters!Task.Value = "HIDEPARAMETER" Or Parameters!Task.Value = "SHOWPARAMETER") Or First(Fields!ResultStatus.Value, "dsResults") = "ERROR" Or (First(Fields!VisibleCount.Value, "dsResults") + First(Fields!HiddenCount.Value, "dsResults") = 0)</Hidden>
+            </Visibility>
+            <Style>
+              <Border>
+                <Style>None</Style>
+              </Border>
+              <BackgroundColor>White</BackgroundColor>
+              <VerticalAlign>Middle</VerticalAlign>
+              <PaddingLeft>8pt</PaddingLeft>
+              <PaddingRight>8pt</PaddingRight>
+              <PaddingTop>5pt</PaddingTop>
+              <PaddingBottom>5pt</PaddingBottom>
+            </Style>
+          </Textbox>
+          <Textbox Name="txtCounts">
+            <CanGrow>true</CanGrow>
+            <KeepTogether>true</KeepTogether>
+            <Paragraphs>
+              <Paragraph>
+                <TextRuns>
+                  <TextRun>
+                    <Value>=CStr(First(Fields!VisibleCount.Value, "dsResults")) &amp; " visible  /  " &amp; CStr(First(Fields!HiddenCount.Value, "dsResults")) &amp; " hidden"</Value>
+                    <Style>
+                      <FontSize>9pt</FontSize>
+                      <Color>#087e83</Color>
+                    </Style>
+                  </TextRun>
+                </TextRuns>
+                <Style>
+                  <TextAlign>Left</TextAlign>
+                </Style>
+              </Paragraph>
+            </Paragraphs>
+            <Top>7.5in</Top>
+            <Left>4.9in</Left>
+            <Height>0.32in</Height>
+            <Width>2.45in</Width>
+            <ZIndex>4</ZIndex>
+            <Visibility>
+              <Hidden>=Parameters!Task.Value = "RENAMELABEL" Or (Parameters!Task.Value = "HIDEPARAMETER" Or Parameters!Task.Value = "SHOWPARAMETER") Or First(Fields!ResultStatus.Value, "dsResults") = "ERROR" Or (First(Fields!VisibleCount.Value, "dsResults") + First(Fields!HiddenCount.Value, "dsResults") = 0)</Hidden>
+            </Visibility>
+            <Style>
+              <Border>
+                <Style>None</Style>
+              </Border>
+              <BackgroundColor>White</BackgroundColor>
+              <VerticalAlign>Middle</VerticalAlign>
+              <PaddingLeft>8pt</PaddingLeft>
+              <PaddingRight>8pt</PaddingRight>
+              <PaddingTop>5pt</PaddingTop>
+              <PaddingBottom>5pt</PaddingBottom>
+            </Style>
+          </Textbox>
+          <Textbox Name="txtInputType">
+            <CanGrow>true</CanGrow>
+            <KeepTogether>true</KeepTogether>
+            <Paragraphs>
+              <Paragraph>
+                <TextRuns>
+                  <TextRun>
+                    <Value>=First(Fields!InputType.Value, "dsResults")</Value>
+                    <Style>
+                      <FontSize>12pt</FontSize>
+                      <FontWeight>Bold</FontWeight>
+                      <Color>#213e50</Color>
+                    </Style>
+                  </TextRun>
+                </TextRuns>
+                <Style>
+                  <TextAlign>Left</TextAlign>
+                </Style>
+              </Paragraph>
+            </Paragraphs>
+            <Top>7.14in</Top>
+            <Left>4.9in</Left>
+            <Height>0.36in</Height>
+            <Width>2.45in</Width>
+            <ZIndex>5</ZIndex>
+            <Visibility>
+              <Hidden>=Len(First(Fields!ParameterName.Value, "dsResults")) = 0</Hidden>
+            </Visibility>
+            <Style>
+              <Border>
+                <Style>None</Style>
+              </Border>
+              <BackgroundColor>White</BackgroundColor>
+              <VerticalAlign>Middle</VerticalAlign>
+              <PaddingLeft>8pt</PaddingLeft>
+              <PaddingRight>8pt</PaddingRight>
+              <PaddingTop>5pt</PaddingTop>
+              <PaddingBottom>5pt</PaddingBottom>
+            </Style>
+          </Textbox>
+          <Textbox Name="txtInputCaption">
+            <CanGrow>true</CanGrow>
+            <KeepTogether>true</KeepTogether>
+            <Paragraphs>
+              <Paragraph>
+                <TextRuns>
+                  <TextRun>
+                    <Value>INPUT TYPE</Value>
+                    <Style>
+                      <FontSize>8pt</FontSize>
+                      <FontWeight>Bold</FontWeight>
+                      <Color>#536c7d</Color>
+                    </Style>
+                  </TextRun>
+                </TextRuns>
+                <Style>
+                  <TextAlign>Left</TextAlign>
+                </Style>
+              </Paragraph>
+            </Paragraphs>
+            <Top>6.89in</Top>
+            <Left>4.9in</Left>
+            <Height>0.25in</Height>
+            <Width>2.45in</Width>
+            <ZIndex>6</ZIndex>
+            <Visibility>
+              <Hidden>=Len(First(Fields!ParameterName.Value, "dsResults")) = 0</Hidden>
+            </Visibility>
+            <Style>
+              <Border>
+                <Style>None</Style>
+              </Border>
+              <BackgroundColor>White</BackgroundColor>
+              <VerticalAlign>Middle</VerticalAlign>
+              <PaddingLeft>8pt</PaddingLeft>
+              <PaddingRight>8pt</PaddingRight>
+              <PaddingTop>5pt</PaddingTop>
+              <PaddingBottom>5pt</PaddingBottom>
+            </Style>
+          </Textbox>
+          <Textbox Name="txtInternalName">
+            <CanGrow>true</CanGrow>
+            <KeepTogether>true</KeepTogether>
+            <Paragraphs>
+              <Paragraph>
+                <TextRuns>
+                  <TextRun>
+                    <Value>="SSRS name: " &amp; First(Fields!ParameterName.Value, "dsResults")</Value>
+                    <Style>
+                      <FontSize>9pt</FontSize>
+                      <Color>#536c7d</Color>
+                    </Style>
+                  </TextRun>
+                </TextRuns>
+                <Style>
+                  <TextAlign>Left</TextAlign>
+                </Style>
+              </Paragraph>
+            </Paragraphs>
+            <Top>7.5in</Top>
+            <Left>0.15in</Left>
+            <Height>0.32in</Height>
+            <Width>4.55in</Width>
+            <ZIndex>7</ZIndex>
+            <Visibility>
+              <Hidden>=Len(First(Fields!ParameterName.Value, "dsResults")) = 0</Hidden>
+            </Visibility>
+            <Style>
+              <Border>
+                <Style>None</Style>
+              </Border>
+              <BackgroundColor>White</BackgroundColor>
+              <VerticalAlign>Middle</VerticalAlign>
+              <PaddingLeft>8pt</PaddingLeft>
+              <PaddingRight>8pt</PaddingRight>
+              <PaddingTop>5pt</PaddingTop>
+              <PaddingBottom>5pt</PaddingBottom>
+            </Style>
+          </Textbox>
+          <Textbox Name="txtParameter">
+            <CanGrow>true</CanGrow>
+            <KeepTogether>true</KeepTogether>
+            <Paragraphs>
+              <Paragraph>
+                <TextRuns>
+                  <TextRun>
+                    <Value>=First(Fields!ParameterLabel.Value, "dsResults")</Value>
+                    <Style>
+                      <FontSize>12pt</FontSize>
+                      <FontWeight>Bold</FontWeight>
+                      <Color>#213e50</Color>
+                    </Style>
+                  </TextRun>
+                </TextRuns>
+                <Style>
+                  <TextAlign>Left</TextAlign>
+                </Style>
+              </Paragraph>
+            </Paragraphs>
+            <Top>7.14in</Top>
+            <Left>0.15in</Left>
+            <Height>0.36in</Height>
+            <Width>4.55in</Width>
+            <ZIndex>8</ZIndex>
+            <Visibility>
+              <Hidden>=Len(First(Fields!ParameterName.Value, "dsResults")) = 0</Hidden>
+            </Visibility>
+            <Style>
+              <Border>
+                <Style>None</Style>
+              </Border>
+              <BackgroundColor>White</BackgroundColor>
+              <VerticalAlign>Middle</VerticalAlign>
+              <PaddingLeft>8pt</PaddingLeft>
+              <PaddingRight>8pt</PaddingRight>
+              <PaddingTop>5pt</PaddingTop>
+              <PaddingBottom>5pt</PaddingBottom>
+            </Style>
+          </Textbox>
+          <Textbox Name="txtParameterCaption">
+            <CanGrow>true</CanGrow>
+            <KeepTogether>true</KeepTogether>
+            <Paragraphs>
+              <Paragraph>
+                <TextRuns>
+                  <TextRun>
+                    <Value>PARAMETER</Value>
+                    <Style>
+                      <FontSize>8pt</FontSize>
+                      <FontWeight>Bold</FontWeight>
+                      <Color>#536c7d</Color>
+                    </Style>
+                  </TextRun>
+                </TextRuns>
+                <Style>
+                  <TextAlign>Left</TextAlign>
+                </Style>
+              </Paragraph>
+            </Paragraphs>
+            <Top>6.89in</Top>
+            <Left>0.15in</Left>
+            <Height>0.25in</Height>
+            <Width>4.55in</Width>
+            <ZIndex>9</ZIndex>
+            <Visibility>
+              <Hidden>=Len(First(Fields!ParameterName.Value, "dsResults")) = 0</Hidden>
+            </Visibility>
+            <Style>
+              <Border>
+                <Style>None</Style>
+              </Border>
+              <BackgroundColor>White</BackgroundColor>
+              <VerticalAlign>Middle</VerticalAlign>
+              <PaddingLeft>8pt</PaddingLeft>
+              <PaddingRight>8pt</PaddingRight>
+              <PaddingTop>5pt</PaddingTop>
+              <PaddingBottom>5pt</PaddingBottom>
+            </Style>
+          </Textbox>
+          <Rectangle Name="rectRenameReview">
+            <ReportItems>
+              <Textbox Name="txtRenameReviewTitle">
+                <CanGrow>true</CanGrow>
+                <KeepTogether>true</KeepTogether>
+                <Paragraphs>
+                  <Paragraph>
+                    <TextRuns>
+                      <TextRun>
+                        <Value>=IIF((Parameters!Task.Value = "HIDEPARAMETER" Or Parameters!Task.Value = "SHOWPARAMETER"), IIF(First(Fields!ResultStatus.Value, "dsResults") = "SAVED", "PARAMETER VISIBILITY SAVED", "REVIEW PARAMETER VISIBILITY"), IIF(First(Fields!ResultStatus.Value, "dsResults") = "SAVED", "NAME CHANGE SAVED", "REVIEW THE NAME CHANGE"))</Value>
+                        <Style>
+                          <FontSize>8pt</FontSize>
+                          <FontWeight>Bold</FontWeight>
+                          <Color>#087e83</Color>
+                        </Style>
+                      </TextRun>
+                    </TextRuns>
+                    <Style>
+                      <TextAlign>Left</TextAlign>
+                    </Style>
+                  </Paragraph>
+                </Paragraphs>
+                <Top>0in</Top>
+                <Left>0in</Left>
+                <Height>0.28in</Height>
+                <Width>7.2in</Width>
+                <Style>
+                  <Border>
+                    <Style>None</Style>
+                  </Border>
+                  <BackgroundColor>#edf6f7</BackgroundColor>
+                  <VerticalAlign>Middle</VerticalAlign>
+                  <PaddingLeft>8pt</PaddingLeft>
+                  <PaddingRight>8pt</PaddingRight>
+                  <PaddingTop>5pt</PaddingTop>
+                  <PaddingBottom>5pt</PaddingBottom>
+                </Style>
+              </Textbox>
+              <Textbox Name="txtRenameBeforeCaption">
+                <CanGrow>true</CanGrow>
+                <KeepTogether>true</KeepTogether>
+                <Paragraphs>
+                  <Paragraph>
+                    <TextRuns>
+                      <TextRun>
+                        <Value>BEFORE</Value>
+                        <Style>
+                          <FontSize>8pt</FontSize>
+                          <FontWeight>Bold</FontWeight>
+                          <Color>#536c7d</Color>
+                        </Style>
+                      </TextRun>
+                    </TextRuns>
+                    <Style>
+                      <TextAlign>Left</TextAlign>
+                    </Style>
+                  </Paragraph>
+                </Paragraphs>
+                <Top>0.28in</Top>
+                <Left>0in</Left>
+                <Height>0.24in</Height>
+                <Width>3.5in</Width>
+                <ZIndex>1</ZIndex>
+                <Style>
+                  <Border>
+                    <Style>None</Style>
+                  </Border>
+                  <BackgroundColor>#f4f7f9</BackgroundColor>
+                  <VerticalAlign>Middle</VerticalAlign>
+                  <PaddingLeft>8pt</PaddingLeft>
+                  <PaddingRight>8pt</PaddingRight>
+                  <PaddingTop>5pt</PaddingTop>
+                  <PaddingBottom>5pt</PaddingBottom>
+                </Style>
+              </Textbox>
+              <Textbox Name="txtRenameAfterCaption">
+                <CanGrow>true</CanGrow>
+                <KeepTogether>true</KeepTogether>
+                <Paragraphs>
+                  <Paragraph>
+                    <TextRuns>
+                      <TextRun>
+                        <Value>=IIF(First(Fields!ResultStatus.Value, "dsResults") = "SAVED", "SAVED AS", "AFTER SAVING")</Value>
+                        <Style>
+                          <FontSize>8pt</FontSize>
+                          <FontWeight>Bold</FontWeight>
+                          <Color>#087e83</Color>
+                        </Style>
+                      </TextRun>
+                    </TextRuns>
+                    <Style>
+                      <TextAlign>Left</TextAlign>
+                    </Style>
+                  </Paragraph>
+                </Paragraphs>
+                <Top>0.28in</Top>
+                <Left>3.7in</Left>
+                <Height>0.24in</Height>
+                <Width>3.5in</Width>
+                <ZIndex>2</ZIndex>
+                <Style>
+                  <Border>
+                    <Style>None</Style>
+                  </Border>
+                  <BackgroundColor>#eaf6f3</BackgroundColor>
+                  <VerticalAlign>Middle</VerticalAlign>
+                  <PaddingLeft>8pt</PaddingLeft>
+                  <PaddingRight>8pt</PaddingRight>
+                  <PaddingTop>5pt</PaddingTop>
+                  <PaddingBottom>5pt</PaddingBottom>
+                </Style>
+              </Textbox>
+              <Textbox Name="txtRenameBefore">
+                <CanGrow>true</CanGrow>
+                <KeepTogether>true</KeepTogether>
+                <Paragraphs>
+                  <Paragraph>
+                    <TextRuns>
+                      <TextRun>
+                        <Value>=IIF((Parameters!Task.Value = "HIDEPARAMETER" Or Parameters!Task.Value = "SHOWPARAMETER"), First(Fields!ParameterVisibilityBefore.Value, "dsResults"), First(Fields!RenameBefore.Value, "dsResults"))</Value>
+                        <Style>
+                          <FontSize>11pt</FontSize>
+                          <FontWeight>Bold</FontWeight>
+                          <Color>#213e50</Color>
+                        </Style>
+                      </TextRun>
+                    </TextRuns>
+                    <Style>
+                      <TextAlign>Left</TextAlign>
+                    </Style>
+                  </Paragraph>
+                </Paragraphs>
+                <Top>0.52in</Top>
+                <Left>0in</Left>
+                <Height>0.4in</Height>
+                <Width>3.5in</Width>
+                <ZIndex>3</ZIndex>
+                <Style>
+                  <Border>
+                    <Style>None</Style>
+                  </Border>
+                  <BackgroundColor>#f4f7f9</BackgroundColor>
+                  <VerticalAlign>Middle</VerticalAlign>
+                  <PaddingLeft>8pt</PaddingLeft>
+                  <PaddingRight>8pt</PaddingRight>
+                  <PaddingTop>5pt</PaddingTop>
+                  <PaddingBottom>5pt</PaddingBottom>
+                </Style>
+              </Textbox>
+              <Textbox Name="txtRenameAfter">
+                <CanGrow>true</CanGrow>
+                <KeepTogether>true</KeepTogether>
+                <Paragraphs>
+                  <Paragraph>
+                    <TextRuns>
+                      <TextRun>
+                        <Value>=IIF((Parameters!Task.Value = "HIDEPARAMETER" Or Parameters!Task.Value = "SHOWPARAMETER"), First(Fields!ParameterVisibilityAfter.Value, "dsResults"), First(Fields!RenameAfter.Value, "dsResults"))</Value>
+                        <Style>
+                          <FontSize>11pt</FontSize>
+                          <FontWeight>Bold</FontWeight>
+                          <Color>#087e83</Color>
+                        </Style>
+                      </TextRun>
+                    </TextRuns>
+                    <Style>
+                      <TextAlign>Left</TextAlign>
+                    </Style>
+                  </Paragraph>
+                </Paragraphs>
+                <Top>0.52in</Top>
+                <Left>3.7in</Left>
+                <Height>0.4in</Height>
+                <Width>3.5in</Width>
+                <ZIndex>4</ZIndex>
+                <Style>
+                  <Border>
+                    <Style>None</Style>
+                  </Border>
+                  <BackgroundColor>#eaf6f3</BackgroundColor>
+                  <VerticalAlign>Middle</VerticalAlign>
+                  <PaddingLeft>8pt</PaddingLeft>
+                  <PaddingRight>8pt</PaddingRight>
+                  <PaddingTop>5pt</PaddingTop>
+                  <PaddingBottom>5pt</PaddingBottom>
+                </Style>
+              </Textbox>
+            </ReportItems>
+            <KeepTogether>true</KeepTogether>
+            <Top>5.85in</Top>
+            <Left>0.15in</Left>
+            <Height>0.92in</Height>
+            <Width>7.2in</Width>
+            <ZIndex>10</ZIndex>
+            <Visibility>
+              <Hidden>= (Parameters!Task.Value &lt;&gt; "RENAMEVALUE" And Parameters!Task.Value &lt;&gt; "RENAMELABEL" And Not (Parameters!Task.Value = "HIDEPARAMETER" Or Parameters!Task.Value = "SHOWPARAMETER")) Or (First(Fields!ResultStatus.Value, "dsResults") &lt;&gt; "PREVIEW" And First(Fields!ResultStatus.Value, "dsResults") &lt;&gt; "SAVED" And First(Fields!ResultStatus.Value, "dsResults") &lt;&gt; "UNCHANGED")</Hidden>
+            </Visibility>
+            <Style>
+              <Border>
+                <Style>None</Style>
+              </Border>
+            </Style>
+          </Rectangle>
+          <Textbox Name="txtParameterVisibility">
+            <CanGrow>true</CanGrow>
+            <KeepTogether>true</KeepTogether>
+            <Paragraphs>
+              <Paragraph>
+                <TextRuns>
+                  <TextRun>
+                    <Value>=First(Fields!ParameterNote.Value, "dsResults")</Value>
+                    <Style>
+                      <FontSize>9pt</FontSize>
+                      <Color>#855f1d</Color>
+                    </Style>
+                  </TextRun>
+                </TextRuns>
+                <Style>
+                  <TextAlign>Left</TextAlign>
+                </Style>
+              </Paragraph>
+            </Paragraphs>
+            <Top>9.91in</Top>
+            <Left>0.15in</Left>
+            <Height>0.36in</Height>
+            <Width>7.2in</Width>
+            <ZIndex>11</ZIndex>
+            <Visibility>
+              <Hidden>=Len(First(Fields!ParameterNote.Value, "dsResults")) = 0 Or (Parameters!Task.Value = "HIDEPARAMETER" Or Parameters!Task.Value = "SHOWPARAMETER")</Hidden>
+            </Visibility>
+            <Style>
+              <Border>
+                <Style>None</Style>
+              </Border>
+              <BackgroundColor>#fff6e6</BackgroundColor>
+              <VerticalAlign>Middle</VerticalAlign>
+              <PaddingLeft>8pt</PaddingLeft>
+              <PaddingRight>8pt</PaddingRight>
+              <PaddingTop>5pt</PaddingTop>
+              <PaddingBottom>5pt</PaddingBottom>
+            </Style>
+          </Textbox>
+          <Textbox Name="txtPreviewInstruction">
+            <CanGrow>true</CanGrow>
+            <KeepTogether>true</KeepTogether>
+            <Paragraphs>
+              <Paragraph>
+                <TextRuns>
+                  <TextRun>
+                    <Value>=Switch(Parameters!Task.Value = "HIDEVALUES", "Keep at least one choice visible. Use Restore hidden dropdown choices to bring choices back.", Parameters!Task.Value = "SHOWVALUES", "Restored choices become available again. The current default is kept.", Parameters!Task.Value = "ADDVALUES", "Already visible choices are skipped. Use Restore hidden dropdown choices for hidden choices.", Parameters!Task.Value = "RENAMEVALUE", "Renaming changes the value sent to the report. Check any conditions that use the old text before saving.", Parameters!Task.Value = "RENAMELABEL", "Only the name shown in CORE changes. The internal SSRS parameter name stays the same.", Parameters!Task.Value = "HIDEPARAMETER", "This hides the entire input in CORE. Its stored choices and default are kept. Use Show entire parameter in CORE to restore it.", Parameters!Task.Value = "SHOWPARAMETER", "This makes the entire input visible in CORE. Its stored choices and default are kept.", True, "The SSRS parameter name must already exist in the custom RDL. Use its exact spelling.")</Value>
+                    <Style>
+                      <FontSize>9pt</FontSize>
+                      <Color>#087e83</Color>
+                    </Style>
+                  </TextRun>
+                </TextRuns>
+                <Style>
+                  <TextAlign>Left</TextAlign>
+                </Style>
+              </Paragraph>
+            </Paragraphs>
+            <Top>5.28in</Top>
+            <Left>0.15in</Left>
+            <Height>0.45in</Height>
+            <Width>7.2in</Width>
+            <ZIndex>12</ZIndex>
+            <Style>
+              <Border>
+                <Style>None</Style>
+              </Border>
+              <BackgroundColor>White</BackgroundColor>
+              <VerticalAlign>Middle</VerticalAlign>
+              <PaddingLeft>8pt</PaddingLeft>
+              <PaddingRight>8pt</PaddingRight>
+              <PaddingTop>5pt</PaddingTop>
+              <PaddingBottom>5pt</PaddingBottom>
+            </Style>
+          </Textbox>
+          <Textbox Name="txtHelp">
+            <CanGrow>true</CanGrow>
+            <KeepTogether>true</KeepTogether>
+            <Paragraphs>
+              <Paragraph>
+                <TextRuns>
+                  <TextRun>
+                    <Value>=IIF(("Required") = "Not needed", "", "1. Custom report")</Value>
+                    <Style>
+                      <FontSize>9pt</FontSize>
+                      <FontWeight>Bold</FontWeight>
+                      <Color>#213e50</Color>
+                    </Style>
+                  </TextRun>
+                  <TextRun>
+                    <Value>=IIF(("Required") = "Not needed", "", "  [" &amp; ("Required") &amp; "]  ")</Value>
+                    <Style>
+                      <FontSize>9pt</FontSize>
+                      <FontWeight>Bold</FontWeight>
+                      <Color>=IIF(("Required") = "Optional", "#80591D", "#087E83")</Color>
+                    </Style>
+                  </TextRun>
+                  <TextRun>
+                    <Value>=IIF(("Required") = "Not needed", "", ("Choose the custom report you want to update.") &amp; vbCrLf)</Value>
+                    <Style>
+                      <FontSize>9pt</FontSize>
+                      <FontWeight>Normal</FontWeight>
+                      <Color>#536c7d</Color>
+                    </Style>
+                  </TextRun>
+                  <TextRun>
+                    <Value>=IIF(("Required") = "Not needed", "", "2. Action")</Value>
+                    <Style>
+                      <FontSize>9pt</FontSize>
+                      <FontWeight>Bold</FontWeight>
+                      <Color>#213e50</Color>
+                    </Style>
+                  </TextRun>
+                  <TextRun>
+                    <Value>=IIF(("Required") = "Not needed", "", "  [" &amp; ("Required") &amp; "]  ")</Value>
+                    <Style>
+                      <FontSize>9pt</FontSize>
+                      <FontWeight>Bold</FontWeight>
+                      <Color>=IIF(("Required") = "Optional", "#80591D", "#087E83")</Color>
+                    </Style>
+                  </TextRun>
+                  <TextRun>
+                    <Value>=IIF(("Required") = "Not needed", "", (Parameters!Task.Label &amp; ".") &amp; vbCrLf)</Value>
+                    <Style>
+                      <FontSize>9pt</FontSize>
+                      <FontWeight>Normal</FontWeight>
+                      <Color>#536c7d</Color>
+                    </Style>
+                  </TextRun>
+                  <TextRun>
+                    <Value>=IIF((IIF(Parameters!Task.Value = "CREATE", "Not needed", "Required")) = "Not needed", "", "Existing parameter")</Value>
+                    <Style>
+                      <FontSize>9pt</FontSize>
+                      <FontWeight>Bold</FontWeight>
+                      <Color>#213e50</Color>
+                    </Style>
+                  </TextRun>
+                  <TextRun>
+                    <Value>=IIF((IIF(Parameters!Task.Value = "CREATE", "Not needed", "Required")) = "Not needed", "", "  [" &amp; (IIF(Parameters!Task.Value = "CREATE", "Not needed", "Required")) &amp; "]  ")</Value>
+                    <Style>
+                      <FontSize>9pt</FontSize>
+                      <FontWeight>Bold</FontWeight>
+                      <Color>=IIF((IIF(Parameters!Task.Value = "CREATE", "Not needed", "Required")) = "Optional", "#80591D", "#087E83")</Color>
+                    </Style>
+                  </TextRun>
+                  <TextRun>
+                    <Value>=IIF((IIF(Parameters!Task.Value = "CREATE", "Not needed", "Required")) = "Not needed", "", (Switch(Parameters!Task.Value = "CREATE", "Leave unchanged.", Parameters!Task.Value = "RENAMELABEL", "Choose the parameter whose CORE name you want to change.", Parameters!Task.Value = "HIDEPARAMETER", "Choose the parameter to hide. Its current visibility appears in the list.", Parameters!Task.Value = "SHOWPARAMETER", "Choose the parameter to show. Its current visibility appears in the list.", True, "Choose the dropdown you want to update.")) &amp; vbCrLf)</Value>
+                    <Style>
+                      <FontSize>9pt</FontSize>
+                      <FontWeight>Normal</FontWeight>
+                      <Color>#536c7d</Color>
+                    </Style>
+                  </TextRun>
+                  <TextRun>
+                    <Value>=IIF((IIF(Parameters!Task.Value = "HIDEVALUES" Or Parameters!Task.Value = "SHOWVALUES" Or Parameters!Task.Value = "RENAMEVALUE", "Required", "Not needed")) = "Not needed", "", "Choices to hide / show / rename")</Value>
+                    <Style>
+                      <FontSize>9pt</FontSize>
+                      <FontWeight>Bold</FontWeight>
+                      <Color>#213e50</Color>
+                    </Style>
+                  </TextRun>
+                  <TextRun>
+                    <Value>=IIF((IIF(Parameters!Task.Value = "HIDEVALUES" Or Parameters!Task.Value = "SHOWVALUES" Or Parameters!Task.Value = "RENAMEVALUE", "Required", "Not needed")) = "Not needed", "", "  [" &amp; (IIF(Parameters!Task.Value = "HIDEVALUES" Or Parameters!Task.Value = "SHOWVALUES" Or Parameters!Task.Value = "RENAMEVALUE", "Required", "Not needed")) &amp; "]  ")</Value>
+                    <Style>
+                      <FontSize>9pt</FontSize>
+                      <FontWeight>Bold</FontWeight>
+                      <Color>=IIF((IIF(Parameters!Task.Value = "HIDEVALUES" Or Parameters!Task.Value = "SHOWVALUES" Or Parameters!Task.Value = "RENAMEVALUE", "Required", "Not needed")) = "Optional", "#80591D", "#087E83")</Color>
+                    </Style>
+                  </TextRun>
+                  <TextRun>
+                    <Value>=IIF((IIF(Parameters!Task.Value = "HIDEVALUES" Or Parameters!Task.Value = "SHOWVALUES" Or Parameters!Task.Value = "RENAMEVALUE", "Required", "Not needed")) = "Not needed", "", (Switch(Parameters!Task.Value = "HIDEVALUES", "Select one or more visible choices to hide.", Parameters!Task.Value = "SHOWVALUES", "Select one or more hidden choices to restore.", Parameters!Task.Value = "RENAMEVALUE", "Clear previous selections, then select one choice. Do not use Select All.", True, "Leave unchanged.")) &amp; vbCrLf)</Value>
+                    <Style>
+                      <FontSize>9pt</FontSize>
+                      <FontWeight>Normal</FontWeight>
+                      <Color>#536c7d</Color>
+                    </Style>
+                  </TextRun>
+                  <TextRun>
+                    <Value>=IIF((IIF(Parameters!Task.Value = "CREATE", "Required", "Not needed")) = "Not needed", "", "Create only: SSRS parameter name")</Value>
+                    <Style>
+                      <FontSize>9pt</FontSize>
+                      <FontWeight>Bold</FontWeight>
+                      <Color>#213e50</Color>
+                    </Style>
+                  </TextRun>
+                  <TextRun>
+                    <Value>=IIF((IIF(Parameters!Task.Value = "CREATE", "Required", "Not needed")) = "Not needed", "", "  [" &amp; (IIF(Parameters!Task.Value = "CREATE", "Required", "Not needed")) &amp; "]  ")</Value>
+                    <Style>
+                      <FontSize>9pt</FontSize>
+                      <FontWeight>Bold</FontWeight>
+                      <Color>=IIF((IIF(Parameters!Task.Value = "CREATE", "Required", "Not needed")) = "Optional", "#80591D", "#087E83")</Color>
+                    </Style>
+                  </TextRun>
+                  <TextRun>
+                    <Value>=IIF((IIF(Parameters!Task.Value = "CREATE", "Required", "Not needed")) = "Not needed", "", (IIF(Parameters!Task.Value = "CREATE", "Enter the exact SSRS name, e.g., pDisplayMode.", "Leave unchanged.")) &amp; vbCrLf)</Value>
+                    <Style>
+                      <FontSize>9pt</FontSize>
+                      <FontWeight>Normal</FontWeight>
+                      <Color>#536c7d</Color>
+                    </Style>
+                  </TextRun>
+                  <TextRun>
+                    <Value>=IIF((IIF(Parameters!Task.Value = "CREATE", "Optional", "Not needed")) = "Not needed", "", "Create only: name shown in CORE")</Value>
+                    <Style>
+                      <FontSize>9pt</FontSize>
+                      <FontWeight>Bold</FontWeight>
+                      <Color>#213e50</Color>
+                    </Style>
+                  </TextRun>
+                  <TextRun>
+                    <Value>=IIF((IIF(Parameters!Task.Value = "CREATE", "Optional", "Not needed")) = "Not needed", "", "  [" &amp; (IIF(Parameters!Task.Value = "CREATE", "Optional", "Not needed")) &amp; "]  ")</Value>
+                    <Style>
+                      <FontSize>9pt</FontSize>
+                      <FontWeight>Bold</FontWeight>
+                      <Color>=IIF((IIF(Parameters!Task.Value = "CREATE", "Optional", "Not needed")) = "Optional", "#80591D", "#087E83")</Color>
+                    </Style>
+                  </TextRun>
+                  <TextRun>
+                    <Value>=IIF((IIF(Parameters!Task.Value = "CREATE", "Optional", "Not needed")) = "Not needed", "", (IIF(Parameters!Task.Value = "CREATE", "Enter a friendly name, or leave blank to use the SSRS name.", "Leave unchanged.")) &amp; vbCrLf)</Value>
+                    <Style>
+                      <FontSize>9pt</FontSize>
+                      <FontWeight>Normal</FontWeight>
+                      <Color>#536c7d</Color>
+                    </Style>
+                  </TextRun>
+                  <TextRun>
+                    <Value>=IIF((IIF(Parameters!Task.Value = "CREATE", "Required", "Not needed")) = "Not needed", "", "Create only: input type")</Value>
+                    <Style>
+                      <FontSize>9pt</FontSize>
+                      <FontWeight>Bold</FontWeight>
+                      <Color>#213e50</Color>
+                    </Style>
+                  </TextRun>
+                  <TextRun>
+                    <Value>=IIF((IIF(Parameters!Task.Value = "CREATE", "Required", "Not needed")) = "Not needed", "", "  [" &amp; (IIF(Parameters!Task.Value = "CREATE", "Required", "Not needed")) &amp; "]  ")</Value>
+                    <Style>
+                      <FontSize>9pt</FontSize>
+                      <FontWeight>Bold</FontWeight>
+                      <Color>=IIF((IIF(Parameters!Task.Value = "CREATE", "Required", "Not needed")) = "Optional", "#80591D", "#087E83")</Color>
+                    </Style>
+                  </TextRun>
+                  <TextRun>
+                    <Value>=IIF((IIF(Parameters!Task.Value = "CREATE", "Required", "Not needed")) = "Not needed", "", (IIF(Parameters!Task.Value = "CREATE", "Selected: " &amp; Parameters!NewType.Label &amp; IIF(Parameters!NewType.Value = "7", ". New checkboxes start unchecked.", ". Choose how users enter a value."), "Leave unchanged.")) &amp; vbCrLf)</Value>
+                    <Style>
+                      <FontSize>9pt</FontSize>
+                      <FontWeight>Normal</FontWeight>
+                      <Color>#536c7d</Color>
+                    </Style>
+                  </TextRun>
+                  <TextRun>
+                    <Value>=IIF((IIF(Parameters!Task.Value = "ADDVALUES" Or (Parameters!Task.Value = "CREATE" And Parameters!NewType.Value = "0"), "Required", "Not needed")) = "Not needed", "", "Create / add: comma-separated values")</Value>
+                    <Style>
+                      <FontSize>9pt</FontSize>
+                      <FontWeight>Bold</FontWeight>
+                      <Color>#213e50</Color>
+                    </Style>
+                  </TextRun>
+                  <TextRun>
+                    <Value>=IIF((IIF(Parameters!Task.Value = "ADDVALUES" Or (Parameters!Task.Value = "CREATE" And Parameters!NewType.Value = "0"), "Required", "Not needed")) = "Not needed", "", "  [" &amp; (IIF(Parameters!Task.Value = "ADDVALUES" Or (Parameters!Task.Value = "CREATE" And Parameters!NewType.Value = "0"), "Required", "Not needed")) &amp; "]  ")</Value>
+                    <Style>
+                      <FontSize>9pt</FontSize>
+                      <FontWeight>Bold</FontWeight>
+                      <Color>=IIF((IIF(Parameters!Task.Value = "ADDVALUES" Or (Parameters!Task.Value = "CREATE" And Parameters!NewType.Value = "0"), "Required", "Not needed")) = "Optional", "#80591D", "#087E83")</Color>
+                    </Style>
+                  </TextRun>
+                  <TextRun>
+                    <Value>=IIF((IIF(Parameters!Task.Value = "ADDVALUES" Or (Parameters!Task.Value = "CREATE" And Parameters!NewType.Value = "0"), "Required", "Not needed")) = "Not needed", "", (Switch(Parameters!Task.Value = "ADDVALUES", "Enter new choices, e.g., Summary, Detail. The current default is kept.", Parameters!Task.Value = "CREATE" And Parameters!NewType.Value = "0", "Separate choices with commas. The first choice is the default, e.g., Summary, Detail.", True, "Leave unchanged.")) &amp; vbCrLf)</Value>
+                    <Style>
+                      <FontSize>9pt</FontSize>
+                      <FontWeight>Normal</FontWeight>
+                      <Color>#536c7d</Color>
+                    </Style>
+                  </TextRun>
+                  <TextRun>
+                    <Value>=IIF((IIF(Parameters!Task.Value = "RENAMEVALUE" Or Parameters!Task.Value = "RENAMELABEL", "Required", "Not needed")) = "Not needed", "", "Rename only: new name")</Value>
+                    <Style>
+                      <FontSize>9pt</FontSize>
+                      <FontWeight>Bold</FontWeight>
+                      <Color>#213e50</Color>
+                    </Style>
+                  </TextRun>
+                  <TextRun>
+                    <Value>=IIF((IIF(Parameters!Task.Value = "RENAMEVALUE" Or Parameters!Task.Value = "RENAMELABEL", "Required", "Not needed")) = "Not needed", "", "  [" &amp; (IIF(Parameters!Task.Value = "RENAMEVALUE" Or Parameters!Task.Value = "RENAMELABEL", "Required", "Not needed")) &amp; "]  ")</Value>
+                    <Style>
+                      <FontSize>9pt</FontSize>
+                      <FontWeight>Bold</FontWeight>
+                      <Color>=IIF((IIF(Parameters!Task.Value = "RENAMEVALUE" Or Parameters!Task.Value = "RENAMELABEL", "Required", "Not needed")) = "Optional", "#80591D", "#087E83")</Color>
+                    </Style>
+                  </TextRun>
+                  <TextRun>
+                    <Value>=IIF((IIF(Parameters!Task.Value = "RENAMEVALUE" Or Parameters!Task.Value = "RENAMELABEL", "Required", "Not needed")) = "Not needed", "", (Switch(Parameters!Task.Value = "RENAMEVALUE", "Enter one replacement choice. Commas are kept as text.", Parameters!Task.Value = "RENAMELABEL", "Enter the new name to show in CORE, e.g., Report view.", True, "Leave unchanged.")) &amp; vbCrLf)</Value>
+                    <Style>
+                      <FontSize>9pt</FontSize>
+                      <FontWeight>Normal</FontWeight>
+                      <Color>#536c7d</Color>
+                    </Style>
+                  </TextRun>
+                  <TextRun>
+                    <Value>=IIF(("Next step") = "Not needed", "", "3. Review / save")</Value>
+                    <Style>
+                      <FontSize>9pt</FontSize>
+                      <FontWeight>Bold</FontWeight>
+                      <Color>#213e50</Color>
+                    </Style>
+                  </TextRun>
+                  <TextRun>
+                    <Value>=IIF(("Next step") = "Not needed", "", "  [" &amp; ("Next step") &amp; "]  ")</Value>
+                    <Style>
+                      <FontSize>9pt</FontSize>
+                      <FontWeight>Bold</FontWeight>
+                      <Color>=IIF(("Next step") = "Optional", "#80591D", "#087E83")</Color>
+                    </Style>
+                  </TextRun>
+                  <TextRun>
+                    <Value>=IIF(("Next step") = "Not needed", "", ("Choose Preview changes, then View Report. Review before choosing Save changes."))</Value>
+                    <Style>
+                      <FontSize>9pt</FontSize>
+                      <FontWeight>Normal</FontWeight>
+                      <Color>#536c7d</Color>
+                    </Style>
+                  </TextRun>
+                </TextRuns>
+                <Style>
+                  <TextAlign>Left</TextAlign>
+                  <LineHeight>13pt</LineHeight>
+                </Style>
+              </Paragraph>
+            </Paragraphs>
+            <Top>3.5in</Top>
+            <Left>0.15in</Left>
+            <Height>1.2in</Height>
+            <Width>7.2in</Width>
+            <ZIndex>13</ZIndex>
+            <Style>
+              <Border>
+                <Style>None</Style>
+              </Border>
+              <BackgroundColor>#f4f7f9</BackgroundColor>
+              <VerticalAlign>Top</VerticalAlign>
+              <PaddingLeft>8pt</PaddingLeft>
+              <PaddingRight>8pt</PaddingRight>
+              <PaddingTop>5pt</PaddingTop>
+              <PaddingBottom>5pt</PaddingBottom>
+            </Style>
+          </Textbox>
+          <Textbox Name="txtGuidanceTitle">
+            <CanGrow>true</CanGrow>
+            <KeepTogether>true</KeepTogether>
+            <Paragraphs>
+              <Paragraph>
+                <TextRuns>
+                  <TextRun>
+                    <Value>COMPLETE THESE FIELDS IN THE ORDER SHOWN ABOVE</Value>
+                    <Style>
+                      <FontSize>8pt</FontSize>
+                      <FontWeight>Bold</FontWeight>
+                      <Color>#087e83</Color>
+                    </Style>
+                  </TextRun>
+                </TextRuns>
+                <Style>
+                  <TextAlign>Left</TextAlign>
+                </Style>
+              </Paragraph>
+            </Paragraphs>
+            <Top>3.25in</Top>
+            <Left>0.15in</Left>
+            <Height>0.25in</Height>
+            <Width>7.2in</Width>
+            <ZIndex>14</ZIndex>
+            <Style>
+              <Border>
+                <Style>None</Style>
+              </Border>
+              <BackgroundColor>#f4f7f9</BackgroundColor>
+              <VerticalAlign>Middle</VerticalAlign>
+              <PaddingLeft>8pt</PaddingLeft>
+              <PaddingRight>8pt</PaddingRight>
+              <PaddingTop>5pt</PaddingTop>
+              <PaddingBottom>5pt</PaddingBottom>
+            </Style>
+          </Textbox>
+          <Textbox Name="txtStatusMessage">
+            <CanGrow>true</CanGrow>
+            <KeepTogether>true</KeepTogether>
+            <Paragraphs>
+              <Paragraph>
+                <TextRuns>
+                  <TextRun>
+                    <Value>=First(Fields!UserMessage.Value, "dsResults")</Value>
+                    <Style>
+                      <Color>#213e50</Color>
+                    </Style>
+                  </TextRun>
+                </TextRuns>
+                <Style>
+                  <TextAlign>Left</TextAlign>
+                </Style>
+              </Paragraph>
+            </Paragraphs>
+            <Top>2.51in</Top>
+            <Left>0.15in</Left>
+            <Height>0.6in</Height>
+            <Width>7.2in</Width>
+            <ZIndex>15</ZIndex>
+            <Style>
+              <Border>
+                <Style>None</Style>
+              </Border>
+              <BackgroundColor>=Switch(First(Fields!ResultStatus.Value, "dsResults") = "SAVED", "#E8F5EF", First(Fields!ResultStatus.Value, "dsResults") = "ERROR", "#FFF0ED", First(Fields!ResultStatus.Value, "dsResults") = "EXISTS" Or First(Fields!ResultStatus.Value, "dsResults") = "UNCHANGED", "#FFF6E6", True, "#EAF3FA")</BackgroundColor>
+              <VerticalAlign>Middle</VerticalAlign>
+              <PaddingLeft>8pt</PaddingLeft>
+              <PaddingRight>8pt</PaddingRight>
+              <PaddingTop>5pt</PaddingTop>
+              <PaddingBottom>5pt</PaddingBottom>
+            </Style>
+          </Textbox>
+          <Textbox Name="txtStatusTitle">
+            <CanGrow>true</CanGrow>
+            <KeepTogether>true</KeepTogether>
+            <Paragraphs>
+              <Paragraph>
+                <TextRuns>
+                  <TextRun>
+                    <Value>=Switch(First(Fields!ResultStatus.Value, "dsResults") = "SAVED", "SAVED SUCCESSFULLY", First(Fields!ResultStatus.Value, "dsResults") = "ERROR", "CHECK YOUR SETTINGS", First(Fields!ResultStatus.Value, "dsResults") = "EXISTS", "PARAMETER ALREADY EXISTS", First(Fields!ResultStatus.Value, "dsResults") = "UNCHANGED", "ALREADY UP TO DATE", First(Fields!ResultStatus.Value, "dsResults") = "START", "LET'S GET STARTED", True, "PREVIEW  /  NOTHING SAVED")</Value>
+                    <Style>
+                      <FontSize>9pt</FontSize>
+                      <FontWeight>Bold</FontWeight>
+                      <Color>=Switch(First(Fields!ResultStatus.Value, "dsResults") = "SAVED", "#206446", First(Fields!ResultStatus.Value, "dsResults") = "ERROR", "#A13D2D", First(Fields!ResultStatus.Value, "dsResults") = "EXISTS" Or First(Fields!ResultStatus.Value, "dsResults") = "UNCHANGED", "#855F1D", True, "#244D70")</Color>
+                    </Style>
+                  </TextRun>
+                </TextRuns>
+                <Style>
+                  <TextAlign>Left</TextAlign>
+                </Style>
+              </Paragraph>
+            </Paragraphs>
+            <Top>2.18in</Top>
+            <Left>0.15in</Left>
+            <Height>0.33in</Height>
+            <Width>7.2in</Width>
+            <ZIndex>16</ZIndex>
+            <Style>
+              <Border>
+                <Style>None</Style>
+              </Border>
+              <BackgroundColor>=Switch(First(Fields!ResultStatus.Value, "dsResults") = "SAVED", "#E8F5EF", First(Fields!ResultStatus.Value, "dsResults") = "ERROR", "#FFF0ED", First(Fields!ResultStatus.Value, "dsResults") = "EXISTS" Or First(Fields!ResultStatus.Value, "dsResults") = "UNCHANGED", "#FFF6E6", True, "#EAF3FA")</BackgroundColor>
+              <VerticalAlign>Middle</VerticalAlign>
+              <PaddingLeft>8pt</PaddingLeft>
+              <PaddingRight>8pt</PaddingRight>
+              <PaddingTop>5pt</PaddingTop>
+              <PaddingBottom>5pt</PaddingBottom>
+            </Style>
+          </Textbox>
+          <Textbox Name="txtAction">
+            <CanGrow>true</CanGrow>
+            <KeepTogether>true</KeepTogether>
+            <Paragraphs>
+              <Paragraph>
+                <TextRuns>
+                  <TextRun>
+                    <Value>=First(Fields!ActionLabel.Value, "dsResults")</Value>
+                    <Style>
+                      <FontSize>11pt</FontSize>
+                      <FontWeight>Bold</FontWeight>
+                      <Color>#087e83</Color>
+                    </Style>
+                  </TextRun>
+                </TextRuns>
+                <Style>
+                  <TextAlign>Left</TextAlign>
+                </Style>
+              </Paragraph>
+            </Paragraphs>
+            <Top>1.66in</Top>
+            <Left>3.85in</Left>
+            <Height>0.38in</Height>
+            <Width>3.5in</Width>
+            <ZIndex>17</ZIndex>
+            <Style>
+              <Border>
+                <Style>None</Style>
+              </Border>
+              <BackgroundColor>White</BackgroundColor>
+              <VerticalAlign>Middle</VerticalAlign>
+              <PaddingLeft>8pt</PaddingLeft>
+              <PaddingRight>8pt</PaddingRight>
+              <PaddingTop>5pt</PaddingTop>
+              <PaddingBottom>5pt</PaddingBottom>
+            </Style>
+          </Textbox>
+          <Textbox Name="txtActionCaption">
+            <CanGrow>true</CanGrow>
+            <KeepTogether>true</KeepTogether>
+            <Paragraphs>
+              <Paragraph>
+                <TextRuns>
+                  <TextRun>
+                    <Value>ACTION</Value>
+                    <Style>
+                      <FontSize>8pt</FontSize>
+                      <FontWeight>Bold</FontWeight>
+                      <Color>#536c7d</Color>
+                    </Style>
+                  </TextRun>
+                </TextRuns>
+                <Style>
+                  <TextAlign>Left</TextAlign>
+                </Style>
+              </Paragraph>
+            </Paragraphs>
+            <Top>1.42in</Top>
+            <Left>3.85in</Left>
+            <Height>0.24in</Height>
+            <Width>3.5in</Width>
+            <ZIndex>18</ZIndex>
+            <Style>
+              <Border>
+                <Style>None</Style>
+              </Border>
+              <BackgroundColor>White</BackgroundColor>
+              <VerticalAlign>Middle</VerticalAlign>
+              <PaddingLeft>8pt</PaddingLeft>
+              <PaddingRight>8pt</PaddingRight>
+              <PaddingTop>5pt</PaddingTop>
+              <PaddingBottom>5pt</PaddingBottom>
+            </Style>
+          </Textbox>
+          <Textbox Name="txtReport">
+            <CanGrow>true</CanGrow>
+            <KeepTogether>true</KeepTogether>
+            <Paragraphs>
+              <Paragraph>
+                <TextRuns>
+                  <TextRun>
+                    <Value>=IIF(Len(First(Fields!ReportName.Value, "dsResults")) = 0, "Select a report above", First(Fields!ReportName.Value, "dsResults"))</Value>
+                    <Style>
+                      <FontSize>12pt</FontSize>
+                      <FontWeight>Bold</FontWeight>
+                      <Color>#213e50</Color>
+                    </Style>
+                  </TextRun>
+                </TextRuns>
+                <Style>
+                  <TextAlign>Left</TextAlign>
+                </Style>
+              </Paragraph>
+            </Paragraphs>
+            <Top>1.66in</Top>
+            <Left>0.15in</Left>
+            <Height>0.38in</Height>
+            <Width>3.5in</Width>
+            <ZIndex>19</ZIndex>
+            <Style>
+              <Border>
+                <Style>None</Style>
+              </Border>
+              <BackgroundColor>White</BackgroundColor>
+              <VerticalAlign>Middle</VerticalAlign>
+              <PaddingLeft>8pt</PaddingLeft>
+              <PaddingRight>8pt</PaddingRight>
+              <PaddingTop>5pt</PaddingTop>
+              <PaddingBottom>5pt</PaddingBottom>
+            </Style>
+          </Textbox>
+          <Textbox Name="txtReportCaption">
+            <CanGrow>true</CanGrow>
+            <KeepTogether>true</KeepTogether>
+            <Paragraphs>
+              <Paragraph>
+                <TextRuns>
+                  <TextRun>
+                    <Value>CUSTOM REPORT</Value>
+                    <Style>
+                      <FontSize>8pt</FontSize>
+                      <FontWeight>Bold</FontWeight>
+                      <Color>#536c7d</Color>
+                    </Style>
+                  </TextRun>
+                </TextRuns>
+                <Style>
+                  <TextAlign>Left</TextAlign>
+                </Style>
+              </Paragraph>
+            </Paragraphs>
+            <Top>1.42in</Top>
+            <Left>0.15in</Left>
+            <Height>0.24in</Height>
+            <Width>3.5in</Width>
+            <ZIndex>20</ZIndex>
+            <Style>
+              <Border>
+                <Style>None</Style>
+              </Border>
+              <BackgroundColor>White</BackgroundColor>
+              <VerticalAlign>Middle</VerticalAlign>
+              <PaddingLeft>8pt</PaddingLeft>
+              <PaddingRight>8pt</PaddingRight>
+              <PaddingTop>5pt</PaddingTop>
+              <PaddingBottom>5pt</PaddingBottom>
+            </Style>
+          </Textbox>
+          <Textbox Name="txtSubtitle">
+            <CanGrow>true</CanGrow>
+            <KeepTogether>true</KeepTogether>
+            <Paragraphs>
+              <Paragraph>
+                <TextRuns>
+                  <TextRun>
+                    <Value>Choose a report and action. Complete the matching fields. Preview, then save.</Value>
+                    <Style>
+                      <FontSize>9pt</FontSize>
+                      <Color>#dce9ee</Color>
+                    </Style>
+                  </TextRun>
+                </TextRuns>
+                <Style>
+                  <TextAlign>Left</TextAlign>
+                </Style>
+              </Paragraph>
+            </Paragraphs>
+            <Top>0.92in</Top>
+            <Left>0.15in</Left>
+            <Height>0.35in</Height>
+            <Width>7.2in</Width>
+            <ZIndex>21</ZIndex>
+            <Style>
+              <Border>
+                <Style>None</Style>
+              </Border>
+              <BackgroundColor>#182e40</BackgroundColor>
+              <VerticalAlign>Middle</VerticalAlign>
+              <PaddingLeft>8pt</PaddingLeft>
+              <PaddingRight>8pt</PaddingRight>
+              <PaddingTop>5pt</PaddingTop>
+              <PaddingBottom>5pt</PaddingBottom>
+            </Style>
+          </Textbox>
+          <Textbox Name="txtTitle">
+            <CanGrow>true</CanGrow>
+            <KeepTogether>true</KeepTogether>
+            <Paragraphs>
+              <Paragraph>
+                <TextRuns>
+                  <TextRun>
+                    <Value>Report parameter manager</Value>
+                    <Style>
+                      <FontSize>21pt</FontSize>
+                      <FontWeight>Bold</FontWeight>
+                      <Color>White</Color>
+                    </Style>
+                  </TextRun>
+                </TextRuns>
+                <Style>
+                  <TextAlign>Left</TextAlign>
+                </Style>
+              </Paragraph>
+            </Paragraphs>
+            <Top>0.4in</Top>
+            <Left>0.15in</Left>
+            <Height>0.52in</Height>
+            <Width>7.2in</Width>
+            <ZIndex>22</ZIndex>
+            <Style>
+              <Border>
+                <Style>None</Style>
+              </Border>
+              <BackgroundColor>#182e40</BackgroundColor>
+              <VerticalAlign>Middle</VerticalAlign>
+              <PaddingLeft>8pt</PaddingLeft>
+              <PaddingRight>8pt</PaddingRight>
+              <PaddingTop>5pt</PaddingTop>
+              <PaddingBottom>5pt</PaddingBottom>
+            </Style>
+          </Textbox>
+          <Textbox Name="txtUnusedFields">
+            <CanGrow>true</CanGrow>
+            <KeepTogether>true</KeepTogether>
+            <Paragraphs>
+              <Paragraph>
+                <TextRuns>
+                  <TextRun>
+                    <Value>="No value required: " &amp; Mid(IIF(("Required") = "Not needed", "; 1. Custom report", "") &amp; IIF(("Required") = "Not needed", "; 2. Action", "") &amp; IIF((IIF(Parameters!Task.Value = "CREATE", "Not needed", "Required")) = "Not needed", "; Existing parameter", "") &amp; IIF((IIF(Parameters!Task.Value = "HIDEVALUES" Or Parameters!Task.Value = "SHOWVALUES" Or Parameters!Task.Value = "RENAMEVALUE", "Required", "Not needed")) = "Not needed", "; Choices to hide / show / rename", "") &amp; IIF((IIF(Parameters!Task.Value = "CREATE", "Required", "Not needed")) = "Not needed", "; Create only: SSRS parameter name", "") &amp; IIF((IIF(Parameters!Task.Value = "CREATE", "Optional", "Not needed")) = "Not needed", "; Create only: name shown in CORE", "") &amp; IIF((IIF(Parameters!Task.Value = "CREATE", "Required", "Not needed")) = "Not needed", "; Create only: input type", "") &amp; IIF((IIF(Parameters!Task.Value = "ADDVALUES" Or (Parameters!Task.Value = "CREATE" And Parameters!NewType.Value = "0"), "Required", "Not needed")) = "Not needed", "; Create / add: comma-separated values", "") &amp; IIF((IIF(Parameters!Task.Value = "RENAMEVALUE" Or Parameters!Task.Value = "RENAMELABEL", "Required", "Not needed")) = "Not needed", "; Rename only: new name", "") &amp; IIF(("Next step") = "Not needed", "; 3. Review / save", ""), 3) &amp; ". Leave these fields unchanged."</Value>
+                    <Style>
+                      <FontSize>8.5pt</FontSize>
+                      <Color>#536c7d</Color>
+                    </Style>
+                  </TextRun>
+                </TextRuns>
+                <Style>
+                  <TextAlign>Left</TextAlign>
+                </Style>
+              </Paragraph>
+            </Paragraphs>
+            <Top>4.74in</Top>
+            <Left>0.15in</Left>
+            <Height>0.5in</Height>
+            <Width>7.2in</Width>
+            <ZIndex>23</ZIndex>
+            <Style>
+              <Border>
+                <Style>None</Style>
+              </Border>
+              <BackgroundColor>#f4f7f9</BackgroundColor>
+              <VerticalAlign>Middle</VerticalAlign>
+              <PaddingLeft>8pt</PaddingLeft>
+              <PaddingRight>8pt</PaddingRight>
+              <PaddingTop>5pt</PaddingTop>
+              <PaddingBottom>5pt</PaddingBottom>
+            </Style>
+          </Textbox>
+          <Textbox Name="txtFooter">
+            <CanGrow>true</CanGrow>
+            <KeepTogether>true</KeepTogether>
+            <Paragraphs>
+              <Paragraph>
+                <TextRuns>
+                  <TextRun>
+                    <Value>=IIF(First(Fields!ResultStatus.Value, "dsResults") = "SAVED", "To make another change: choose Preview changes, edit the fields, then select View Report.", "After changing the action or any input, select View Report to refresh this guidance and preview.")</Value>
+                    <Style>
+                      <FontSize>8pt</FontSize>
+                      <Color>#536c7d</Color>
+                    </Style>
+                  </TextRun>
+                </TextRuns>
+                <Style>
+                  <TextAlign>Left</TextAlign>
+                </Style>
+              </Paragraph>
+            </Paragraphs>
+            <Top>10.34in</Top>
+            <Left>0.15in</Left>
+            <Height>0.4in</Height>
+            <Width>7.2in</Width>
+            <ZIndex>24</ZIndex>
+            <Style>
+              <Border>
+                <Style>None</Style>
+              </Border>
+              <BackgroundColor>White</BackgroundColor>
+              <VerticalAlign>Middle</VerticalAlign>
+              <PaddingLeft>8pt</PaddingLeft>
+              <PaddingRight>8pt</PaddingRight>
+              <PaddingTop>5pt</PaddingTop>
+              <PaddingBottom>5pt</PaddingBottom>
+            </Style>
+          </Textbox>
+        </ReportItems>
+        <Height>10.79in</Height>
+        <Style>
+          <BackgroundColor>White</BackgroundColor>
+        </Style>
+      </Body>
+      <Width>7.5in</Width>
+      <Page>
+        <PageHeight>11.7in</PageHeight>
+        <PageWidth>8.3in</PageWidth>
+        <InteractiveHeight>11.7in</InteractiveHeight>
+        <InteractiveWidth>8.3in</InteractiveWidth>
+        <LeftMargin>0.4in</LeftMargin>
+        <RightMargin>0.4in</RightMargin>
+        <TopMargin>0.35in</TopMargin>
+        <BottomMargin>0.35in</BottomMargin>
+        <Style>
+          <BackgroundColor>White</BackgroundColor>
+        </Style>
+      </Page>
+    </ReportSection>
+  </ReportSections>
+  <ReportParameters>
+    <ReportParameter Name="pConnectionString">
+      <DataType>String</DataType>
+      <DefaultValue>
+        <Values>
+          <Value>=""</Value>
+        </Values>
+      </DefaultValue>
+      <Prompt>pConnectionString</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pReportName">
+      <DataType>String</DataType>
+      <DefaultValue>
+        <Values>
+          <Value>="Report Parameter Manager"</Value>
+        </Values>
+      </DefaultValue>
+      <Prompt>pReportName</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="CustomReportID">
+      <DataType>String</DataType>
+      <DefaultValue>
+        <Values>
+          <Value>NONE</Value>
+        </Values>
+      </DefaultValue>
+      <Prompt>1. Custom report</Prompt>
+      <ValidValues>
+        <DataSetReference>
+          <DataSetName>dsCustomReports</DataSetName>
+          <ValueField>Report_ID</ValueField>
+          <LabelField>DisplayName</LabelField>
+        </DataSetReference>
+      </ValidValues>
+    </ReportParameter>
+    <ReportParameter Name="Task">
+      <DataType>String</DataType>
+      <DefaultValue>
+        <Values>
+          <Value>CREATE</Value>
+        </Values>
+      </DefaultValue>
+      <Prompt>2. Action</Prompt>
+      <ValidValues>
+        <ParameterValues>
+          <ParameterValue>
+            <Value>CREATE</Value>
+            <Label>Create parameter</Label>
+          </ParameterValue>
+          <ParameterValue>
+            <Value>ADDVALUES</Value>
+            <Label>Add dropdown choices</Label>
+          </ParameterValue>
+          <ParameterValue>
+            <Value>HIDEVALUES</Value>
+            <Label>Hide dropdown choices</Label>
+          </ParameterValue>
+          <ParameterValue>
+            <Value>SHOWVALUES</Value>
+            <Label>Restore hidden dropdown choices</Label>
+          </ParameterValue>
+          <ParameterValue>
+            <Value>RENAMEVALUE</Value>
+            <Label>Rename a dropdown choice</Label>
+          </ParameterValue>
+          <ParameterValue>
+            <Value>RENAMELABEL</Value>
+            <Label>Rename parameter display name (CORE)</Label>
+          </ParameterValue>
+          <ParameterValue>
+            <Value>HIDEPARAMETER</Value>
+            <Label>Hide entire parameter in CORE</Label>
+          </ParameterValue>
+          <ParameterValue>
+            <Value>SHOWPARAMETER</Value>
+            <Label>Show entire parameter in CORE</Label>
+          </ParameterValue>
+        </ParameterValues>
+      </ValidValues>
+    </ReportParameter>
+    <ReportParameter Name="ExistingParameterID">
+      <DataType>String</DataType>
+      <DefaultValue>
+        <Values>
+          <Value>NONE</Value>
+        </Values>
+      </DefaultValue>
+      <Prompt>Existing parameter</Prompt>
+      <ValidValues>
+        <DataSetReference>
+          <DataSetName>dsExistingParameters</DataSetName>
+          <ValueField>ParameterID</ValueField>
+          <LabelField>ParameterLabel</LabelField>
+        </DataSetReference>
+      </ValidValues>
+    </ReportParameter>
+    <ReportParameter Name="SelectedValues">
+      <DataType>String</DataType>
+      <DefaultValue>
+        <Values>
+          <Value>NONE</Value>
+        </Values>
+      </DefaultValue>
+      <Prompt>Choices to hide / show / rename</Prompt>
+      <ValidValues>
+        <DataSetReference>
+          <DataSetName>dsValueChoices</DataSetName>
+          <ValueField>ChoiceValue</ValueField>
+          <LabelField>ChoiceLabel</LabelField>
+        </DataSetReference>
+      </ValidValues>
+      <MultiValue>true</MultiValue>
+    </ReportParameter>
+    <ReportParameter Name="NewParamName">
+      <DataType>String</DataType>
+      <DefaultValue>
+        <Values>
+          <Value>=""</Value>
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>Create only: SSRS parameter name</Prompt>
+    </ReportParameter>
+    <ReportParameter Name="NewLabel">
+      <DataType>String</DataType>
+      <DefaultValue>
+        <Values>
+          <Value>=""</Value>
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>Create only: name shown in CORE</Prompt>
+    </ReportParameter>
+    <ReportParameter Name="NewType">
+      <DataType>String</DataType>
+      <DefaultValue>
+        <Values>
+          <Value>0</Value>
+        </Values>
+      </DefaultValue>
+      <Prompt>Create only: input type</Prompt>
+      <ValidValues>
+        <ParameterValues>
+          <ParameterValue>
+            <Value>0</Value>
+            <Label>Dropdown list</Label>
+          </ParameterValue>
+          <ParameterValue>
+            <Value>1</Value>
+            <Label>Calendar date</Label>
+          </ParameterValue>
+          <ParameterValue>
+            <Value>7</Value>
+            <Label>Checkbox</Label>
+          </ParameterValue>
+          <ParameterValue>
+            <Value>12</Value>
+            <Label>Text box</Label>
+          </ParameterValue>
+        </ParameterValues>
+      </ValidValues>
+    </ReportParameter>
+    <ReportParameter Name="NewValues">
+      <DataType>String</DataType>
+      <DefaultValue>
+        <Values>
+          <Value>=""</Value>
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>Create / add: comma-separated values</Prompt>
+    </ReportParameter>
+    <ReportParameter Name="RenameText">
+      <DataType>String</DataType>
+      <DefaultValue>
+        <Values>
+          <Value>=""</Value>
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>Rename only: new name</Prompt>
+    </ReportParameter>
+    <ReportParameter Name="Execution">
+      <DataType>String</DataType>
+      <DefaultValue>
+        <Values>
+          <Value>PREVIEW</Value>
+        </Values>
+      </DefaultValue>
+      <Prompt>3. Review / save</Prompt>
+      <ValidValues>
+        <DataSetReference>
+          <DataSetName>dsExecutionOptions</DataSetName>
+          <ValueField>ExecutionValue</ValueField>
+          <LabelField>ExecutionLabel</LabelField>
+        </DataSetReference>
+      </ValidValues>
+    </ReportParameter>
+  </ReportParameters>
+  <ReportParametersLayout>
+    <GridLayoutDefinition>
+      <NumberOfColumns>2</NumberOfColumns>
+      <NumberOfRows>6</NumberOfRows>
+      <CellDefinitions>
+        <CellDefinition>
+          <ColumnIndex>0</ColumnIndex>
+          <RowIndex>0</RowIndex>
+          <ParameterName>pConnectionString</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>1</ColumnIndex>
+          <RowIndex>0</RowIndex>
+          <ParameterName>pReportName</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>0</ColumnIndex>
+          <RowIndex>1</RowIndex>
+          <ParameterName>CustomReportID</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>1</ColumnIndex>
+          <RowIndex>1</RowIndex>
+          <ParameterName>Task</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>0</ColumnIndex>
+          <RowIndex>2</RowIndex>
+          <ParameterName>ExistingParameterID</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>1</ColumnIndex>
+          <RowIndex>2</RowIndex>
+          <ParameterName>SelectedValues</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>0</ColumnIndex>
+          <RowIndex>3</RowIndex>
+          <ParameterName>NewParamName</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>1</ColumnIndex>
+          <RowIndex>3</RowIndex>
+          <ParameterName>NewLabel</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>0</ColumnIndex>
+          <RowIndex>4</RowIndex>
+          <ParameterName>NewType</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>1</ColumnIndex>
+          <RowIndex>4</RowIndex>
+          <ParameterName>NewValues</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>0</ColumnIndex>
+          <RowIndex>5</RowIndex>
+          <ParameterName>RenameText</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>1</ColumnIndex>
+          <RowIndex>5</RowIndex>
+          <ParameterName>Execution</ParameterName>
+        </CellDefinition>
+      </CellDefinitions>
+    </GridLayoutDefinition>
+  </ReportParametersLayout>
+  <Language>en-US</Language>
+  <ConsumeContainerWhitespace>true</ConsumeContainerWhitespace>
+</Report>

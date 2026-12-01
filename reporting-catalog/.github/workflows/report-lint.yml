@@ -1,0 +1,63 @@
+name: Report Lint
+
+on:
+  pull_request:
+    branches:
+      - master
+
+jobs:
+  report-lint:
+    name: Report Lint
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+
+    steps:
+      # STEP 1: Checkout history without file contents - the repo holds ~44k report files
+      # (several GB), so only the changed files are fetched in step 2
+      - name: Checkout repository (no file contents)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          sparse-checkout: .github
+
+      # STEP 2: Every .rdl report this PR adds or changes must be well-formed XML, and every
+      # changed .json file must parse. Numeric character references (e.g. &#x1;) are removed
+      # before the XML parse - strict XML 1.0 rejects control characters that SSRS accepts.
+      # Harvest PRs can change the whole catalog at once, so the changed files are fetched in
+      # one batch (git diff --stat prefetches missing blobs) and read with cat-file --batch.
+      - name: RDL and JSON Check (changed files)
+        shell: python
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          import json, os, re, subprocess, sys
+          import xml.etree.ElementTree as ET
+          base = os.environ["BASE_SHA"]
+          out = subprocess.run(["git", "diff", "--name-only", "--no-renames", "--diff-filter=d", "-z",
+                                base, "HEAD"], capture_output=True, check=True).stdout
+          files = [f for f in out.decode("utf-8").split("\0") if f.lower().endswith((".rdl", ".json"))]
+          print(f"Changed .rdl/.json files: {len(files)}")
+          if not files:
+              sys.exit(0)
+          subprocess.run(["git", "diff", "--no-renames", "--diff-filter=d", "--stat", base, "HEAD",
+                          "--", "*.rdl", "*.RDL", "*.json", "*.JSON"], stdout=subprocess.DEVNULL, check=True)
+          cat = subprocess.Popen(["git", "cat-file", "--batch"], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+          fail = 0
+          for f in files:
+              cat.stdin.write(f"HEAD:{f}\n".encode("utf-8")); cat.stdin.flush()
+              size = int(cat.stdout.readline().split()[2])
+              data = cat.stdout.read(size); cat.stdout.read(1)
+              try:
+                  if f.lower().endswith(".rdl"):
+                      ET.fromstring(re.sub(rb"&#x?[0-9a-fA-F]+;", b"", data))
+                  else:
+                      json.loads(data.decode("utf-8-sig"))
+              except (ET.ParseError, ValueError) as e:
+                  print(f"FAILED (parse): {f}: {e}")
+                  fail += 1
+          cat.stdin.close(); cat.wait()
+          print(f"Checked {len(files)} files, {fail} failed.")
+          sys.exit(1 if fail else 0)

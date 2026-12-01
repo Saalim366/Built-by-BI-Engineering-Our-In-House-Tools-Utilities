@@ -1,0 +1,1267 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Report xmlns="http://schemas.microsoft.com/sqlserver/reporting/2016/01/reportdefinition" xmlns:rd="http://schemas.microsoft.com/SQLServer/reporting/reportdesigner">
+  <AutoRefresh>0</AutoRefresh>
+  <DataSources>
+    <DataSource Name="BQE_GlobalDataSource">
+      <ConnectionProperties>
+        <DataProvider>SQL</DataProvider>
+        <ConnectString>=Parameters!pConnectionString.Value</ConnectString>
+        <IntegratedSecurity>true</IntegratedSecurity>
+      </ConnectionProperties>
+      <rd:SecurityType>Integrated</rd:SecurityType>
+      <rd:DataSourceID>04e4af47-843a-4855-bcf6-7290429dddcb</rd:DataSourceID>
+    </DataSource>
+  </DataSources>
+  <DataSets>
+    <DataSet Name="BQE_DS_AccountSummary">
+      <Query>
+        <DataSourceName>BQE_GlobalDataSource</DataSourceName>
+        <QueryParameters>
+          <QueryParameter Name="@pProjectID">
+            <Value>=Parameters!pProjectID.Value</Value>
+          </QueryParameter>
+          <QueryParameter Name="@pDecimalPlacesAmt">
+            <Value>=Parameters!pDecimalPlacesAmt.Value</Value>
+            <rd:UserDefined>true</rd:UserDefined>
+          </QueryParameter>
+          <QueryParameter Name="@pInvoiceNumber">
+            <Value>=Parameters!pInvoiceNumber.Value</Value>
+          </QueryParameter>
+        </QueryParameters>
+        <CommandText>/*	Core Invoice Tax Consolidation Code
+	Written by Mario M. Marotta			
+	Last Revised on 01/05/2021				
+*/
+
+/*	NOTES
+	This code will isolate the main taxes and item taxes from an invoice record
+	If any of the tax labels are the same, meaning if MST is set to GST and Expense Code Tax 1 is set to GST
+	Then this code will group like labels/values
+	This code also has failsafes for when an item tax exists, but there are no time/expenes on an invoice (potential triggers)
+	In this scenario all taxes go to the related tax1 (service or expense code tax 1 label
+	This code will also checks to see if the invoice is a manual invoice, which will likewise have item taxes use the related tax1 (service or expense tax 1 label)
+*/
+
+SELECT
+		TAX.Invoice_ID,
+		INV.InvoiceNumber,
+		TAX.Project_ID,
+		PJ.ProjectID,
+		TAX.TaxLabel,
+		SUM(TAX.TaxValue) AS TaxValue,
+		INV.CurrentCulture, 
+		INV.CurrentMultiplier
+FROM
+(
+	(
+		SELECT
+				ID.Invoice_ID,
+				ID.Project_ID,
+				ISNULL(ID.MSTAmount,0) AS TaxValue,
+				ISNULL((SELECT cFieldCaption FROM CustomLabel CC WHERE CC.EntityType = 7 AND CC.cFieldName = 'Main Service Tax (MST)'),'MST') AS TaxLabel,
+				'MST' AS DataTbl
+		FROM
+				InvoiceDetail ID
+		WHERE
+				ISNULL(ID.MSTAmount,0) &lt;&gt; 0
+	)
+		UNION ALL
+	(
+		SELECT
+				ID.Invoice_ID,
+				ID.Project_ID,
+				ISNULL(ID.METAmount,0) AS TaxValue,
+				ISNULL((SELECT cFieldCaption FROM CustomLabel CC WHERE CC.EntityType = 7 AND CC.cFieldName = 'Main Expense Tax (MET)'),'MET') AS TaxLabel,
+				'MET' AS DataTbl
+		FROM
+				InvoiceDetail ID
+		WHERE
+				ISNULL(ID.METAmount,0) &lt;&gt; 0
+	)
+	UNION ALL
+	(
+		SELECT
+				/* when there is an item tax but no time entries (failsafe &amp; custom triggers), likewise when doing manual invoice */
+				ID.Invoice_ID,
+				ID.Project_ID,
+				ISNULL(ID.ServiceTaxAmt,0) AS TaxValue,
+				ISNULL((SELECT cFieldCaption FROM CustomLabel CC WHERE CC.EntityType = 1 AND CC.cFieldName = 'Tax1'),'Tax1') AS TaxLabel,
+				'TETax1FailSafe' AS DataTbl
+		FROM
+				InvoiceDetail ID INNER JOIN Invoice IV ON ID.Invoice_ID = IV.Invoice_ID
+		WHERE
+				ISNULL(ID.ServiceTaxAmt,0) &lt;&gt; 0 AND ((NOT EXISTS(SELECT TE.TimeEntry_ID FROM TimeEntry TE WHERE TE.Invoice_ID = ID.Invoice_ID AND TE.Project_ID = ID.Project_ID)) OR ISNULL(IV.IsManualInvoice,0) &lt;&gt; 0)
+	)
+		UNION ALL
+	(
+		SELECT
+				/* when there is an item tax but no expense entries (failsafe &amp; custom triggers), likewise when doing manual invoice */
+				ID.Invoice_ID,
+				ID.Project_ID,
+				ISNULL(ID.ExpTaxAmt,0) AS TaxValue,
+				ISNULL((SELECT cFieldCaption FROM CustomLabel CC WHERE CC.EntityType = 21 AND CC.cFieldName = 'Tax1'),'Tax1') AS TaxLabel,
+				'ELTax1FailSafe' AS DataTbl
+		FROM
+				InvoiceDetail ID INNER JOIN Invoice IV ON ID.Invoice_ID = IV.Invoice_ID
+		WHERE
+				ISNULL(ID.ExpTaxAmt,0) &lt;&gt; 0 AND ((NOT EXISTS(SELECT EL.ExpenseLog_ID FROM ExpenseLog EL WHERE EL.Invoice_ID = ID.Invoice_ID AND EL.Project_ID = ID.Project_ID)) OR ISNULL(IV.IsManualInvoice,0) &lt;&gt; 0)
+	)
+		UNION ALL
+	(
+		SELECT
+				TE.Invoice_ID,
+				TE.Project_ID,
+				(
+							/* when tax 2/3 are 0, it's assumed everything goes to tax1 */
+					CASE	WHEN MAX(ABS(ISNULL(TE.TETax2,0))) = 0 AND MAX(ABS(ISNULL(TE.TETax3,0))) = 0
+							THEN ISNULL(ID.ServiceTaxAmt,0)
+
+							/* every other scenario you calculate tax 1 individually, it could be zero, does not matter */
+							ELSE ROUND(SUM(CAST(ROUND(TE.TEHours * TE.TEBillRate * TE.WUD,2) AS decimal(32,8)) * (ISNULL(TE.TETax1,0)/100)),2)
+					END
+				) AS TaxValue,
+				ISNULL((SELECT cFieldCaption FROM CustomLabel CC WHERE CC.EntityType = 1 AND CC.cFieldName = 'Tax1'),'Tax1') AS TaxLabel,
+				'TETax1' AS DataTbl
+		FROM
+				TimeEntry TE	INNER JOIN InvoiceDetail ID ON TE.Invoice_ID = ID.Invoice_ID AND TE.Project_ID = ID.Project_ID
+								INNER JOIN Invoice IV ON ID.Invoice_ID = IV.Invoice_ID
+		WHERE
+				TE.TEBill &lt;&gt; 0 AND ISNULL(ID.ServiceTaxAmt,0) &lt;&gt; 0 AND ISNULL(IV.IsManualInvoice,0) = 0
+		GROUP BY
+				TE.Invoice_ID, TE.Project_ID, ID.ServiceTaxAmt
+	)
+	UNION ALL
+	(
+		SELECT
+				TE.Invoice_ID,
+				TE.Project_ID,
+				(
+							/* when tax 2 is 0 then 0 */
+					CASE	WHEN MAX(ABS(ISNULL(TE.TETax2,0))) = 0
+							THEN CAST (0 AS decimal(32,8))
+
+							/* when only tax 2 is being used then all of the ServiceTaxAmt should go to tax 2 */
+							WHEN MAX(ABS(ISNULL(TE.TETax1,0))) = 0 AND MAX(ABS(ISNULL(TE.TETax2,0))) &lt;&gt; 0 AND MAX(ABS(ISNULL(TE.TETax3,0))) = 0 
+							THEN ISNULL(ID.ServiceTaxAmt,0)
+
+							/* when tax 1 and tax 2 are being used but not tax 3, take the left over amount of ServiceTaxAmt after tax1*/
+							WHEN MAX(ABS(ISNULL(TE.TETax1,0))) &lt;&gt; 0 AND MAX(ABS(ISNULL(TE.TETax2,0))) &lt;&gt; 0 AND MAX(ABS(ISNULL(TE.TETax3,0))) = 0 
+							THEN ISNULL(ID.ServiceTaxAmt,0) - ROUND(SUM(CAST(ROUND(TE.TEHours * TE.TEBillRate * TE.WUD,2) AS decimal(32,8)) * (ISNULL(TE.TETax1,0)/100)),2)
+
+							/* all other scenarios require calculating tax 2 individually */
+							ELSE ROUND(SUM(CAST(ROUND(TE.TEHours * TE.TEBillRate * TE.WUD,2) AS decimal(32,8)) * (ISNULL(TE.TETax2,0)/100)),2)
+					END
+				) AS TaxValue,
+				ISNULL((SELECT cFieldCaption FROM CustomLabel CC WHERE CC.EntityType = 1 AND CC.cFieldName = 'Tax2'),'Tax2') AS TaxLabel,
+				'TETax2' AS DataTbl
+		FROM
+				TimeEntry TE	INNER JOIN InvoiceDetail ID ON TE.Invoice_ID = ID.Invoice_ID AND TE.Project_ID = ID.Project_ID
+								INNER JOIN Invoice IV ON ID.Invoice_ID = IV.Invoice_ID
+		WHERE
+				TE.TEBill &lt;&gt; 0 AND ISNULL(ID.ServiceTaxAmt,0) &lt;&gt; 0 AND ISNULL(IV.IsManualInvoice,0) = 0
+		GROUP BY
+				TE.Invoice_ID, TE.Project_ID, ID.ServiceTaxAmt
+	)
+	UNION ALL
+	(
+		SELECT
+				TE.Invoice_ID,
+				TE.Project_ID,
+				(
+							/* when tax 3 is 0 then 0 */
+					CASE	WHEN MAX(ABS(ISNULL(TE.TETax3,0))) = 0
+							THEN CAST (0 AS decimal(32,8))
+
+							/* when only tax 3 is being used then all of the ExpTaxAmt should go to tax 2 */
+							WHEN MAX(ABS(ISNULL(TE.TETax1,0))) = 0 AND MAX(ABS(ISNULL(TE.TETax2,0))) = 0 AND MAX(ABS(ISNULL(TE.TETax3,0))) &lt;&gt; 0 
+							THEN ISNULL(ID.ServiceTaxAmt,0)
+
+							/* when tax 1 and tax 3 are being used but not tax 2, take the left over amount of ServiceTaxAmt after tax1*/
+							WHEN MAX(ABS(ISNULL(TE.TETax1,0))) &lt;&gt; 0 AND MAX(ABS(ISNULL(TE.TETax2,0))) = 0 AND MAX(ABS(ISNULL(TE.TETax3,0))) &lt;&gt; 0 
+							THEN ISNULL(ID.ServiceTaxAmt,0) - ROUND(SUM(CAST(ROUND(TE.TEHours * TE.TEBillRate * TE.WUD,2) AS decimal(32,8)) * (ISNULL(TE.TETax1,0)/100)),2)
+
+							/* when tax 2 and tax 3 are being used but not tax 1, take the left over amount of ServiceTaxAmt after tax2*/
+							WHEN MAX(ABS(ISNULL(TE.TETax1,0))) = 0 AND MAX(ABS(ISNULL(TE.TETax2,0))) &lt;&gt; 0 AND MAX(ABS(ISNULL(TE.TETax3,0))) &lt;&gt; 0 
+							THEN ISNULL(ID.ServiceTaxAmt,0) - ROUND(SUM(CAST(ROUND(TE.TEHours * TE.TEBillRate * TE.WUD,2) AS decimal(32,8)) * (ISNULL(TE.TETax2,0)/100)),2)
+
+							/* final scenario is all 3 are being used, so leftover goes into tax 3 */
+							ELSE ISNULL(ID.ServiceTaxAmt,0) - ROUND(SUM(CAST(ROUND(TE.TEHours * TE.TEBillRate * TE.WUD,2) AS decimal(32,8)) * (ISNULL(TE.TETax1,0)/100)),2) - ROUND(SUM(CAST(ROUND(TE.TEHours * TE.TEBillRate * TE.WUD,2) AS decimal(32,8)) * (ISNULL(TE.TETax2,0)/100)),2)
+					END
+				) AS TaxValue,
+				ISNULL((SELECT cFieldCaption FROM CustomLabel CC WHERE CC.EntityType = 1 AND CC.cFieldName = 'Tax3'),'Tax3') AS TaxLabel,
+				'TETax3' AS DataTbl
+		FROM
+				TimeEntry TE	INNER JOIN InvoiceDetail ID ON TE.Invoice_ID = ID.Invoice_ID AND TE.Project_ID = ID.Project_ID
+								INNER JOIN Invoice IV ON ID.Invoice_ID = IV.Invoice_ID
+		WHERE
+				TE.TEBill &lt;&gt; 0 AND ISNULL(ID.ServiceTaxAmt,0) &lt;&gt; 0 AND ISNULL(IV.IsManualInvoice,0) = 0
+		GROUP BY
+				TE.Invoice_ID, TE.Project_ID, ID.ServiceTaxAmt
+	)
+	UNION ALL
+	(
+		SELECT
+				EL.Invoice_ID,
+				EL.Project_ID,
+				(
+							/* when tax 2/3 are 0, it's assumed everything goes to tax1 */
+					CASE	WHEN MAX(ABS(ISNULL(EL.ELTax2,0))) = 0 AND MAX(ABS(ISNULL(EL.ELTax3,0))) = 0
+							THEN ISNULL(ID.ExpTaxAmt,0)
+
+							/* every other scenario you calculate tax 1 individually, it could be zero, does not matter */
+							ELSE ROUND(SUM(CAST((EL.ELChgAmt - ROUND(EL.ELChgAmt - (EL.ELChgAmt / (1 + ((ISNULL(EL.ELTax1,0)/100)+(ISNULL(EL.ELTax2,0)/100)+(ISNULL(EL.ELTax3,0)/100)))),2)) * (ISNULL(EL.ELTax1,0)/100) AS decimal(32,8))),2)
+					END
+				) AS TaxValue,
+				ISNULL((SELECT cFieldCaption FROM CustomLabel CC WHERE CC.EntityType = 21 AND CC.cFieldName = 'Tax1'),'Tax1') AS TaxLabel,
+				'ELTax1' AS DataTbl
+		FROM
+				ExpenseLog EL	INNER JOIN InvoiceDetail ID ON EL.Invoice_ID = ID.Invoice_ID AND EL.Project_ID = ID.Project_ID
+								INNER JOIN Invoice IV ON ID.Invoice_ID = IV.Invoice_ID
+		WHERE
+				EL.ELBillable &lt;&gt; 0 AND ISNULL(ID.ExpTaxAmt,0) &lt;&gt; 0 AND ISNULL(IV.IsManualInvoice,0) = 0
+		GROUP BY
+				EL.Invoice_ID, EL.Project_ID, ID.ExpTaxAmt
+	)
+		UNION ALL
+	(
+		SELECT
+				EL.Invoice_ID,
+				EL.Project_ID,
+				(
+							/* when tax 2 is 0 then 0 */
+					CASE	WHEN MAX(ABS(ISNULL(EL.ELTax2,0))) = 0
+							THEN CAST (0 AS decimal(32,8))
+
+							/* when only tax 2 is being used then all of the ExpTaxAmt should go to tax 2 */
+							WHEN MAX(ABS(ISNULL(EL.ELTax1,0))) = 0 AND MAX(ABS(ISNULL(EL.ELTax2,0))) &lt;&gt; 0 AND MAX(ABS(ISNULL(EL.ELTax3,0))) = 0 
+							THEN ISNULL(ID.ExpTaxAmt,0)
+
+							/* when tax 1 and tax 2 are being used but not tax 3, take the left over amount of ExpTaxAmt after tax1*/
+							WHEN MAX(ABS(ISNULL(EL.ELTax1,0))) &lt;&gt; 0 AND MAX(ABS(ISNULL(EL.ELTax2,0))) &lt;&gt; 0 AND MAX(ABS(ISNULL(EL.ELTax3,0))) = 0 
+							THEN ISNULL(ID.ExpTaxAmt,0) - ROUND(SUM(CAST((EL.ELChgAmt - ROUND(EL.ELChgAmt - (EL.ELChgAmt / (1 + ((ISNULL(EL.ELTax1,0)/100)+(ISNULL(EL.ELTax2,0)/100)+(ISNULL(EL.ELTax3,0)/100)))),2)) * (ISNULL(EL.ELTax1,0)/100) AS decimal(32,8))),2)
+
+							/* all other scenarios require calculating tax 2 individually */
+							ELSE ROUND(SUM(CAST((EL.ELChgAmt - ROUND(EL.ELChgAmt - (EL.ELChgAmt / (1 + ((ISNULL(EL.ELTax1,0)/100)+(ISNULL(EL.ELTax2,0)/100)+(ISNULL(EL.ELTax3,0)/100)))),2)) * (ISNULL(EL.ELTax2,0)/100) AS decimal(32,8))),2)
+					END
+				) AS TaxValue,
+				ISNULL((SELECT cFieldCaption FROM CustomLabel CC WHERE CC.EntityType = 21 AND CC.cFieldName = 'Tax2'),'Tax2') AS TaxLabel,
+				'ELTax2' AS DataTbl
+		FROM
+				ExpenseLog EL	INNER JOIN InvoiceDetail ID ON EL.Invoice_ID = ID.Invoice_ID AND EL.Project_ID = ID.Project_ID
+								INNER JOIN Invoice IV ON ID.Invoice_ID = IV.Invoice_ID
+		WHERE
+				EL.ELBillable &lt;&gt; 0 AND ISNULL(ID.ExpTaxAmt,0) &lt;&gt; 0 AND ISNULL(IV.IsManualInvoice,0) = 0
+		GROUP BY
+				EL.Invoice_ID, EL.Project_ID, ID.ExpTaxAmt
+	)
+		UNION ALL
+	(
+		SELECT
+				EL.Invoice_ID,
+				EL.Project_ID,
+				(
+							/* when tax 3 is 0 then 0 */
+					CASE	WHEN MAX(ABS(ISNULL(EL.ELTax3,0))) = 0
+							THEN CAST (0 AS decimal(32,8))
+
+							/* when only tax 3 is being used then all of the ExpTaxAmt should go to tax 2 */
+							WHEN MAX(ABS(ISNULL(EL.ELTax1,0))) = 0 AND MAX(ABS(ISNULL(EL.ELTax2,0))) = 0 AND MAX(ABS(ISNULL(EL.ELTax3,0))) &lt;&gt; 0 
+							THEN ISNULL(ID.ExpTaxAmt,0)
+
+							/* when tax 1 and tax 3 are being used but not tax 2, take the left over amount of ExpTaxAmt after tax1*/
+							WHEN MAX(ABS(ISNULL(EL.ELTax1,0))) &lt;&gt; 0 AND MAX(ABS(ISNULL(EL.ELTax2,0))) = 0 AND MAX(ABS(ISNULL(EL.ELTax3,0))) &lt;&gt; 0 
+							THEN ISNULL(ID.ExpTaxAmt,0) - ROUND(SUM(CAST((EL.ELChgAmt - ROUND(EL.ELChgAmt - (EL.ELChgAmt / (1 + ((ISNULL(EL.ELTax1,0)/100)+(ISNULL(EL.ELTax2,0)/100)+(ISNULL(EL.ELTax3,0)/100)))),2)) * (ISNULL(EL.ELTax1,0)/100) AS decimal(32,8))),2)
+
+							/* when tax 2 and tax 3 are being used but not tax 1, take the left over amount of ExpTaxAmt after tax2*/
+							WHEN MAX(ABS(ISNULL(EL.ELTax1,0))) = 0 AND MAX(ABS(ISNULL(EL.ELTax2,0))) &lt;&gt; 0 AND MAX(ABS(ISNULL(EL.ELTax3,0))) &lt;&gt; 0 
+							THEN ISNULL(ID.ExpTaxAmt,0) - ROUND(SUM(CAST((EL.ELChgAmt - ROUND(EL.ELChgAmt - (EL.ELChgAmt / (1 + ((ISNULL(EL.ELTax1,0)/100)+(ISNULL(EL.ELTax2,0)/100)+(ISNULL(EL.ELTax3,0)/100)))),2)) * (ISNULL(EL.ELTax2,0)/100) AS decimal(32,8))),2)
+
+							/* final scenario is all 3 are being used, so leftover goes into tax 3 */
+							ELSE ISNULL(ID.ExpTaxAmt,0) - ROUND(SUM(CAST((EL.ELChgAmt - ROUND(EL.ELChgAmt - (EL.ELChgAmt / (1 + ((ISNULL(EL.ELTax1,0)/100)+(ISNULL(EL.ELTax2,0)/100)+(ISNULL(EL.ELTax3,0)/100)))),2)) * (ISNULL(EL.ELTax1,0)/100) AS decimal(32,8))),2) - ROUND(SUM(CAST((EL.ELChgAmt - ROUND(EL.ELChgAmt - (EL.ELChgAmt / (1 + ((ISNULL(EL.ELTax1,0)/100)+(ISNULL(EL.ELTax2,0)/100)+(ISNULL(EL.ELTax3,0)/100)))),2)) * (ISNULL(EL.ELTax2,0)/100) AS decimal(32,8))),2)
+					END
+				) AS TaxValue,
+				ISNULL((SELECT cFieldCaption FROM CustomLabel CC WHERE CC.EntityType = 21 AND CC.cFieldName = 'Tax3'),'Tax3') AS TaxLabel,
+				'ELTax3' AS DataTbl
+		FROM
+				ExpenseLog EL	INNER JOIN InvoiceDetail ID ON EL.Invoice_ID = ID.Invoice_ID AND EL.Project_ID = ID.Project_ID
+								INNER JOIN Invoice IV ON ID.Invoice_ID = IV.Invoice_ID
+		WHERE
+				EL.ELBillable &lt;&gt; 0 AND ISNULL(ID.ExpTaxAmt,0) &lt;&gt; 0 AND ISNULL(IV.IsManualInvoice,0) = 0
+		GROUP BY
+				EL.Invoice_ID, EL.Project_ID, ID.ExpTaxAmt
+	)
+)
+TAX INNER JOIN Invoice INV ON TAX.Invoice_ID = INV.Invoice_ID
+	INNER JOIN Project PJ ON TAX.Project_ID = PJ.Project_ID
+WHERE 
+		PJ.ProjectID=@pProjectID AND INV.InvoiceNumber=@pInvoiceNumber 
+GROUP BY
+		TAX.Invoice_ID, TAX.Project_ID, TAX.TaxLabel, INV.InvoiceNumber, PJ.ProjectID, INV.CurrentCulture, INV.CurrentMultiplier</CommandText>
+      </Query>
+      <Fields>
+        <Field Name="Invoice_ID">
+          <DataField>Invoice_ID</DataField>
+          <rd:TypeName>System.Guid</rd:TypeName>
+        </Field>
+        <Field Name="InvoiceNumber">
+          <DataField>InvoiceNumber</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="TaxLabel">
+          <DataField>TaxLabel</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="TaxValue">
+          <DataField>TaxValue</DataField>
+          <rd:TypeName>System.Decimal</rd:TypeName>
+        </Field>
+        <Field Name="ProjectID">
+          <DataField>ProjectID</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="Project_ID">
+          <DataField>Project_ID</DataField>
+          <rd:TypeName>System.Guid</rd:TypeName>
+        </Field>
+        <Field Name="CurrentCulture">
+          <DataField>CurrentCulture</DataField>
+          <rd:UserDefined>true</rd:UserDefined>
+        </Field>
+        <Field Name="CurrentMultiplier">
+          <DataField>CurrentMultiplier</DataField>
+          <rd:UserDefined>true</rd:UserDefined>
+        </Field>
+      </Fields>
+    </DataSet>
+    <DataSet Name="BQE_DS_INV_Body">
+      <Query>
+        <DataSourceName>BQE_GlobalDataSource</DataSourceName>
+        <CommandType>StoredProcedure</CommandType>
+        <CommandText>sp_Style_INV_Body</CommandText>
+      </Query>
+      <Fields>
+        <Field Name="HEADER1_FONT_SIZE">
+          <DataField>HEADER1_FONT_SIZE</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER2_FONT_SIZE">
+          <DataField>HEADER2_FONT_SIZE</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER3_FONT_SIZE">
+          <DataField>HEADER3_FONT_SIZE</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER1_FONT_COLOR">
+          <DataField>HEADER1_FONT_COLOR</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER2_FONT_COLOR">
+          <DataField>HEADER2_FONT_COLOR</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER3_FONT_COLOR">
+          <DataField>HEADER3_FONT_COLOR</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER1_FONT_WEIGHT">
+          <DataField>HEADER1_FONT_WEIGHT</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER2_FONT_WEIGHT">
+          <DataField>HEADER2_FONT_WEIGHT</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER3_FONT_WEIGHT">
+          <DataField>HEADER3_FONT_WEIGHT</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER1_FONT_FACE">
+          <DataField>HEADER1_FONT_FACE</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER2_FONT_FACE">
+          <DataField>HEADER2_FONT_FACE</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER3_FONT_FACE">
+          <DataField>HEADER3_FONT_FACE</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER1_LINE_HEIGHT">
+          <DataField>HEADER1_LINE_HEIGHT</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER2_LINE_HEIGHT">
+          <DataField>HEADER2_LINE_HEIGHT</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER3_LINE_HEIGHT">
+          <DataField>HEADER3_LINE_HEIGHT</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER1_BG_COLOR">
+          <DataField>HEADER1_BG_COLOR</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER2_BG_COLOR">
+          <DataField>HEADER2_BG_COLOR</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER3_BG_COLOR">
+          <DataField>HEADER3_BG_COLOR</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER1_PADDING_LEFT">
+          <DataField>HEADER1_PADDING_LEFT</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER1_PADDING_RIGHT">
+          <DataField>HEADER1_PADDING_RIGHT</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER1_PADDING_TOP">
+          <DataField>HEADER1_PADDING_TOP</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER1_PADDING_BOTTOM">
+          <DataField>HEADER1_PADDING_BOTTOM</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER2_PADDING_LEFT">
+          <DataField>HEADER2_PADDING_LEFT</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER2_PADDING_RIGHT">
+          <DataField>HEADER2_PADDING_RIGHT</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER2_PADDING_TOP">
+          <DataField>HEADER2_PADDING_TOP</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER2_PADDING_BOTTOM">
+          <DataField>HEADER2_PADDING_BOTTOM</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER3_PADDING_LEFT">
+          <DataField>HEADER3_PADDING_LEFT</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER3_PADDING_RIGHT">
+          <DataField>HEADER3_PADDING_RIGHT</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER3_PADDING_TOP">
+          <DataField>HEADER3_PADDING_TOP</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER3_PADDING_BOTTOM">
+          <DataField>HEADER3_PADDING_BOTTOM</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER1_TEXT_ALIGN">
+          <DataField>HEADER1_TEXT_ALIGN</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER2_TEXT_ALIGN">
+          <DataField>HEADER2_TEXT_ALIGN</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER3_TEXT_ALIGN">
+          <DataField>HEADER3_TEXT_ALIGN</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER1_VERTICAL_ALIGN">
+          <DataField>HEADER1_VERTICAL_ALIGN</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER2_VERTICAL_ALIGN">
+          <DataField>HEADER2_VERTICAL_ALIGN</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER3_VERTICAL_ALIGN">
+          <DataField>HEADER3_VERTICAL_ALIGN</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER1_SPACE_AFTER">
+          <DataField>HEADER1_SPACE_AFTER</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER1_SPACE_BEFORE">
+          <DataField>HEADER1_SPACE_BEFORE</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER2_SPACE_AFTER">
+          <DataField>HEADER2_SPACE_AFTER</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER2_SPACE_BEFORE">
+          <DataField>HEADER2_SPACE_BEFORE</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER3_SPACE_AFTER">
+          <DataField>HEADER3_SPACE_AFTER</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER3_SPACE_BEFORE">
+          <DataField>HEADER3_SPACE_BEFORE</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA1_FONT_SIZE">
+          <DataField>DATA1_FONT_SIZE</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA2_FONT_SIZE">
+          <DataField>DATA2_FONT_SIZE</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA3_FONT_SIZE">
+          <DataField>DATA3_FONT_SIZE</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA1_FONT_COLOR">
+          <DataField>DATA1_FONT_COLOR</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA2_FONT_COLOR">
+          <DataField>DATA2_FONT_COLOR</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA3_FONT_COLOR">
+          <DataField>DATA3_FONT_COLOR</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA1_FONT_WEIGHT">
+          <DataField>DATA1_FONT_WEIGHT</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA2_FONT_WEIGHT">
+          <DataField>DATA2_FONT_WEIGHT</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA3_FONT_WEIGHT">
+          <DataField>DATA3_FONT_WEIGHT</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA1_FONT_FACE">
+          <DataField>DATA1_FONT_FACE</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA2_FONT_FACE">
+          <DataField>DATA2_FONT_FACE</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA3_FONT_FACE">
+          <DataField>DATA3_FONT_FACE</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA1_LINE_HEIGHT">
+          <DataField>DATA1_LINE_HEIGHT</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA2_LINE_HEIGHT">
+          <DataField>DATA2_LINE_HEIGHT</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA3_LINE_HEIGHT">
+          <DataField>DATA3_LINE_HEIGHT</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA1_BG_COLOR">
+          <DataField>DATA1_BG_COLOR</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA2_BG_COLOR">
+          <DataField>DATA2_BG_COLOR</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA3_BG_COLOR">
+          <DataField>DATA3_BG_COLOR</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA1_PADDING_LEFT">
+          <DataField>DATA1_PADDING_LEFT</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA1_PADDING_RIGHT">
+          <DataField>DATA1_PADDING_RIGHT</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA1_PADDING_TOP">
+          <DataField>DATA1_PADDING_TOP</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA1_PADDING_BOTTOM">
+          <DataField>DATA1_PADDING_BOTTOM</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA2_PADDING_LEFT">
+          <DataField>DATA2_PADDING_LEFT</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA2_PADDING_RIGHT">
+          <DataField>DATA2_PADDING_RIGHT</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA2_PADDING_TOP">
+          <DataField>DATA2_PADDING_TOP</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA2_PADDING_BOTTOM">
+          <DataField>DATA2_PADDING_BOTTOM</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA3_PADDING_LEFT">
+          <DataField>DATA3_PADDING_LEFT</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA3_PADDING_RIGHT">
+          <DataField>DATA3_PADDING_RIGHT</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA3_PADDING_TOP">
+          <DataField>DATA3_PADDING_TOP</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA3_PADDING_BOTTOM">
+          <DataField>DATA3_PADDING_BOTTOM</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA1_TEXT_ALIGN">
+          <DataField>DATA1_TEXT_ALIGN</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA2_TEXT_ALIGN">
+          <DataField>DATA2_TEXT_ALIGN</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA3_TEXT_ALIGN">
+          <DataField>DATA3_TEXT_ALIGN</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA1_VERTICAL_ALIGN">
+          <DataField>DATA1_VERTICAL_ALIGN</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA2_VERTICAL_ALIGN">
+          <DataField>DATA2_VERTICAL_ALIGN</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA3_VERTICAL_ALIGN">
+          <DataField>DATA3_VERTICAL_ALIGN</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA1_SPACE_AFTER">
+          <DataField>DATA1_SPACE_AFTER</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA1_SPACE_BEFORE">
+          <DataField>DATA1_SPACE_BEFORE</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA2_SPACE_AFTER">
+          <DataField>DATA2_SPACE_AFTER</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA2_SPACE_BEFORE">
+          <DataField>DATA2_SPACE_BEFORE</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA3_SPACE_AFTER">
+          <DataField>DATA3_SPACE_AFTER</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA3_SPACE_BEFORE">
+          <DataField>DATA3_SPACE_BEFORE</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+      </Fields>
+    </DataSet>
+    <DataSet Name="BQE_DS_CustomLabels">
+      <Query>
+        <DataSourceName>BQE_GlobalDataSource</DataSourceName>
+        <CommandText>SELECT        EntityType, cFieldName, cFieldCaption, cFieldMask
+FROM            CustomLabel where EntityType IN(7)</CommandText>
+      </Query>
+      <Fields>
+        <Field Name="EntityType">
+          <DataField>EntityType</DataField>
+          <rd:TypeName>System.Int32</rd:TypeName>
+        </Field>
+        <Field Name="cFieldName">
+          <DataField>cFieldName</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="cFieldCaption">
+          <DataField>cFieldCaption</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="cFieldMask">
+          <DataField>cFieldMask</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+      </Fields>
+    </DataSet>
+  </DataSets>
+  <ReportSections>
+    <ReportSection>
+      <Body>
+        <ReportItems>
+          <Tablix Name="Tablix1">
+            <TablixBody>
+              <TablixColumns>
+                <TablixColumn>
+                  <Width>1.12654in</Width>
+                </TablixColumn>
+                <TablixColumn>
+                  <Width>1.15918in</Width>
+                </TablixColumn>
+                <TablixColumn>
+                  <Width>1.0745in</Width>
+                </TablixColumn>
+                <TablixColumn>
+                  <Width>1.02238in</Width>
+                </TablixColumn>
+                <TablixColumn>
+                  <Width>0.9821in</Width>
+                </TablixColumn>
+                <TablixColumn>
+                  <Width>1.06651in</Width>
+                </TablixColumn>
+                <TablixColumn>
+                  <Width>1.16in</Width>
+                </TablixColumn>
+                <TablixColumn>
+                  <Width>0.1in</Width>
+                </TablixColumn>
+              </TablixColumns>
+              <TablixRows>
+                <TablixRow>
+                  <Height>0.25in</Height>
+                  <TablixCells>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Textbox42">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value />
+                                  <Style>
+                                    <FontFamily>=Parameters!pTemplateFont.Value</FontFamily>
+                                    <FontSize>=First(Fields!HEADER1_FONT_SIZE.Value, "BQE_DS_INV_Body")</FontSize>
+                                    <FontWeight>=First(Fields!HEADER1_FONT_WEIGHT.Value, "BQE_DS_INV_Body")</FontWeight>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Right</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>Textbox42</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Style>None</Style>
+                            </Border>
+                            <BackgroundColor>HotPink</BackgroundColor>
+                          </Style>
+                        </Textbox>
+                        <ColSpan>7</ColSpan>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell />
+                    <TablixCell />
+                    <TablixCell />
+                    <TablixCell />
+                    <TablixCell />
+                    <TablixCell />
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Textbox51">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value />
+                                  <Style>
+                                    <FontFamily>=Parameters!pTemplateFont.Value</FontFamily>
+                                    <FontSize>=First(Fields!HEADER1_FONT_SIZE.Value, "BQE_DS_INV_Body")</FontSize>
+                                    <FontWeight>=First(Fields!HEADER1_FONT_WEIGHT.Value, "BQE_DS_INV_Body")</FontWeight>
+                                    <Color>=First(Fields!HEADER1_FONT_COLOR.Value, "BQE_DS_INV_Body")</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Right</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>Textbox51</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Style>None</Style>
+                            </Border>
+                            <BackgroundColor>HotPink</BackgroundColor>
+                            <VerticalAlign>=First(Fields!HEADER1_VERTICAL_ALIGN.Value, "BQE_DS_INV_Body")</VerticalAlign>
+                            <PaddingLeft>=First(Fields!HEADER1_PADDING_LEFT.Value, "BQE_DS_INV_Body")</PaddingLeft>
+                            <PaddingRight>=First(Fields!HEADER1_PADDING_RIGHT.Value, "BQE_DS_INV_Body")</PaddingRight>
+                            <PaddingTop>=First(Fields!HEADER1_PADDING_TOP.Value, "BQE_DS_INV_Body")</PaddingTop>
+                            <PaddingBottom>=First(Fields!HEADER1_PADDING_BOTTOM.Value, "BQE_DS_INV_Body")</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                  </TablixCells>
+                </TablixRow>
+                <TablixRow>
+                  <Height>0.25in</Height>
+                  <TablixCells>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="TaxLabel">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Fields!TaxLabel.Value</Value>
+                                  <Style>
+                                    <FontFamily>=Parameters!pTemplateFont.Value</FontFamily>
+                                    <FontSize>=First(Fields!HEADER1_FONT_SIZE.Value, "BQE_DS_INV_Body")</FontSize>
+                                    <FontWeight>=First(Fields!HEADER1_FONT_WEIGHT.Value, "BQE_DS_INV_Body")</FontWeight>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <SpaceAfter>0pt</SpaceAfter>
+                              <Style>
+                                <TextAlign>Right</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>TaxLabel</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Style>None</Style>
+                            </Border>
+                            <BackgroundColor>HotPink</BackgroundColor>
+                          </Style>
+                        </Textbox>
+                        <ColSpan>6</ColSpan>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell />
+                    <TablixCell />
+                    <TablixCell />
+                    <TablixCell />
+                    <TablixCell />
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="TaxValue">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Sum(Fields!TaxValue.Value)</Value>
+                                  <Style>
+                                    <FontFamily>=Parameters!pTemplateFont.Value</FontFamily>
+                                    <FontSize>=First(Fields!HEADER1_FONT_SIZE.Value, "BQE_DS_INV_Body")</FontSize>
+                                    <FontWeight>=First(Fields!HEADER1_FONT_WEIGHT.Value, "BQE_DS_INV_Body")</FontWeight>
+                                    <Language>=Fields!CurrentCulture.Value</Language>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <SpaceAfter>0pt</SpaceAfter>
+                              <Style>
+                                <TextAlign>Right</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>TaxValue</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Style>None</Style>
+                            </Border>
+                            <BackgroundColor>HotPink</BackgroundColor>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Textbox9">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value />
+                                  <Style>
+                                    <FontFamily>=Parameters!pTemplateFont.Value</FontFamily>
+                                    <FontSize>=First(Fields!HEADER1_FONT_SIZE.Value, "BQE_DS_INV_Body")</FontSize>
+                                    <FontWeight>=First(Fields!HEADER1_FONT_WEIGHT.Value, "BQE_DS_INV_Body")</FontWeight>
+                                    <Color>=First(Fields!HEADER1_FONT_COLOR.Value, "BQE_DS_INV_Body")</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Right</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>Textbox9</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Style>None</Style>
+                            </Border>
+                            <BackgroundColor>HotPink</BackgroundColor>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                  </TablixCells>
+                </TablixRow>
+                <TablixRow>
+                  <Height>0.25in</Height>
+                  <TablixCells>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="TaxLabel2">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Fields!TaxLabel.Value</Value>
+                                  <Style>
+                                    <FontFamily>=Parameters!pTemplateFont.Value</FontFamily>
+                                    <FontSize>=First(Fields!HEADER1_FONT_SIZE.Value, "BQE_DS_INV_Body")</FontSize>
+                                    <FontWeight>Normal</FontWeight>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Right</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>TaxLabel</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Style>None</Style>
+                            </Border>
+                            <VerticalAlign>Middle</VerticalAlign>
+                          </Style>
+                        </Textbox>
+                        <ColSpan>6</ColSpan>
+                        <rd:Selected>true</rd:Selected>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell />
+                    <TablixCell />
+                    <TablixCell />
+                    <TablixCell />
+                    <TablixCell />
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="TaxValue2">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Sum(Fields!TaxValue.Value)</Value>
+                                  <Style>
+                                    <FontFamily>=Parameters!pTemplateFont.Value</FontFamily>
+                                    <FontSize>=First(Fields!HEADER1_FONT_SIZE.Value, "BQE_DS_INV_Body")</FontSize>
+                                    <FontWeight>Normal</FontWeight>
+                                    <Format>C2</Format>
+                                    <Language>=Fields!CurrentCulture.Value</Language>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Right</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>TaxValue</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Style>None</Style>
+                            </Border>
+                            <VerticalAlign>Middle</VerticalAlign>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Textbox40">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value />
+                                  <Style>
+                                    <FontFamily>=Parameters!pTemplateFont.Value</FontFamily>
+                                    <FontSize>=First(Fields!HEADER1_FONT_SIZE.Value, "BQE_DS_INV_Body")</FontSize>
+                                    <FontWeight>=First(Fields!HEADER1_FONT_WEIGHT.Value, "BQE_DS_INV_Body")</FontWeight>
+                                    <Color>=First(Fields!HEADER1_FONT_COLOR.Value, "BQE_DS_INV_Body")</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Right</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>Textbox40</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Style>None</Style>
+                            </Border>
+                            <VerticalAlign>=First(Fields!HEADER1_VERTICAL_ALIGN.Value, "BQE_DS_INV_Body")</VerticalAlign>
+                            <PaddingLeft>=First(Fields!HEADER1_PADDING_LEFT.Value, "BQE_DS_INV_Body")</PaddingLeft>
+                            <PaddingRight>=First(Fields!HEADER1_PADDING_RIGHT.Value, "BQE_DS_INV_Body")</PaddingRight>
+                            <PaddingTop>=First(Fields!HEADER1_PADDING_TOP.Value, "BQE_DS_INV_Body")</PaddingTop>
+                            <PaddingBottom>=First(Fields!HEADER1_PADDING_BOTTOM.Value, "BQE_DS_INV_Body")</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                  </TablixCells>
+                </TablixRow>
+              </TablixRows>
+            </TablixBody>
+            <TablixColumnHierarchy>
+              <TablixMembers>
+                <TablixMember />
+                <TablixMember />
+                <TablixMember />
+                <TablixMember />
+                <TablixMember />
+                <TablixMember />
+                <TablixMember />
+                <TablixMember />
+              </TablixMembers>
+            </TablixColumnHierarchy>
+            <TablixRowHierarchy>
+              <TablixMembers>
+                <TablixMember>
+                  <Group Name="TaxLabel">
+                    <GroupExpressions>
+                      <GroupExpression>=Fields!TaxLabel.Value</GroupExpression>
+                    </GroupExpressions>
+                  </Group>
+                  <SortExpressions>
+                    <SortExpression>
+                      <Value>=Fields!TaxLabel.Value</Value>
+                    </SortExpression>
+                  </SortExpressions>
+                  <TablixMembers>
+                    <TablixMember>
+                      <Visibility>
+                        <Hidden>true</Hidden>
+                      </Visibility>
+                    </TablixMember>
+                    <TablixMember>
+                      <Visibility>
+                        <Hidden>true</Hidden>
+                      </Visibility>
+                    </TablixMember>
+                    <TablixMember />
+                  </TablixMembers>
+                </TablixMember>
+              </TablixMembers>
+            </TablixRowHierarchy>
+            <KeepTogether>true</KeepTogether>
+            <DataSetName>BQE_DS_AccountSummary</DataSetName>
+            <SortExpressions>
+              <SortExpression>
+                <Value>=Fields!TaxLabel.Value</Value>
+              </SortExpression>
+            </SortExpressions>
+            <Height>0.75in</Height>
+            <Width>7.69121in</Width>
+            <Style>
+              <Border>
+                <Style>None</Style>
+              </Border>
+            </Style>
+          </Tablix>
+        </ReportItems>
+        <Height>0.75in</Height>
+        <Style>
+          <Border>
+            <Style>None</Style>
+          </Border>
+        </Style>
+      </Body>
+      <Width>7.71046in</Width>
+      <Page>
+        <InteractiveHeight>8.3in</InteractiveHeight>
+        <InteractiveWidth>8.5in</InteractiveWidth>
+        <LeftMargin>0.25in</LeftMargin>
+        <RightMargin>0.25in</RightMargin>
+        <TopMargin>0.25in</TopMargin>
+        <BottomMargin>0.25in</BottomMargin>
+        <Style />
+      </Page>
+    </ReportSection>
+  </ReportSections>
+  <ReportParameters>
+    <ReportParameter Name="pConnectionString">
+      <DataType>String</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>=""</Value>
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>pConnectionString</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pRegionalCulture">
+      <DataType>String</DataType>
+      <DefaultValue>
+        <Values>
+          <Value>="en-US"</Value>
+        </Values>
+      </DefaultValue>
+      <Prompt>pRegionalCulture</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pInvoiceNumber">
+      <DataType>String</DataType>
+      <Nullable>true</Nullable>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>pInvoiceNumber</Prompt>
+      <Hidden>true</Hidden>
+      <UsedInQuery>True</UsedInQuery>
+    </ReportParameter>
+    <ReportParameter Name="pProjectID">
+      <DataType>String</DataType>
+      <Nullable>true</Nullable>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>ReportParameter1</Prompt>
+      <Hidden>true</Hidden>
+      <UsedInQuery>True</UsedInQuery>
+    </ReportParameter>
+    <ReportParameter Name="pCompanyCulture">
+      <DataType>String</DataType>
+      <DefaultValue>
+        <Values>
+          <Value>="en-US"</Value>
+        </Values>
+      </DefaultValue>
+      <Prompt>pCompanyCulture</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pTemplateFont">
+      <DataType>String</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>="Open sans"</Value>
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>pTemplateFont</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pDecimalPlacesAmt">
+      <DataType>Integer</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>=2</Value>
+        </Values>
+      </DefaultValue>
+      <Prompt>pDecimalPlacesAmt</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+  </ReportParameters>
+  <ReportParametersLayout>
+    <GridLayoutDefinition>
+      <NumberOfColumns>7</NumberOfColumns>
+      <NumberOfRows>1</NumberOfRows>
+      <CellDefinitions>
+        <CellDefinition>
+          <ColumnIndex>0</ColumnIndex>
+          <RowIndex>0</RowIndex>
+          <ParameterName>pConnectionString</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>1</ColumnIndex>
+          <RowIndex>0</RowIndex>
+          <ParameterName>pRegionalCulture</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>2</ColumnIndex>
+          <RowIndex>0</RowIndex>
+          <ParameterName>pInvoiceNumber</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>3</ColumnIndex>
+          <RowIndex>0</RowIndex>
+          <ParameterName>pProjectID</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>4</ColumnIndex>
+          <RowIndex>0</RowIndex>
+          <ParameterName>pCompanyCulture</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>5</ColumnIndex>
+          <RowIndex>0</RowIndex>
+          <ParameterName>pTemplateFont</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>6</ColumnIndex>
+          <RowIndex>0</RowIndex>
+          <ParameterName>pDecimalPlacesAmt</ParameterName>
+        </CellDefinition>
+      </CellDefinitions>
+    </GridLayoutDefinition>
+  </ReportParametersLayout>
+  <Code>    Function FormatPhone(Phone As String) As String
+        If IsNothing(Phone) Then
+            Return ""
+        ElseIf IsNumeric(Phone) Then
+            Return Format(Convert.ToDouble(Phone), "(###) ###-####")
+        Else
+            Return Phone
+        End If
+    End Function
+</Code>
+  <Language>en-US</Language>
+  <Variables>
+    <Variable Name="LabelHeaderandFooterLines">
+      <Value>#dde1ea</Value>
+    </Variable>
+    <Variable Name="DetailGroupandTotalLines">
+      <Value>#e8ebf1</Value>
+    </Variable>
+    <Variable Name="lblInvoice">
+      <Value>=Lookup("7Invoice", Fields!EntityType.Value.ToString + Fields!cFieldName.Value, Fields!cFieldCaption.Value, "BQE_DS_CustomLabels")</Value>
+    </Variable>
+  </Variables>
+  <ConsumeContainerWhitespace>true</ConsumeContainerWhitespace>
+  <rd:ReportUnitType>Inch</rd:ReportUnitType>
+  <rd:ReportID>75ef0b16-29c1-48d6-8073-5521a2d84755</rd:ReportID>
+</Report>

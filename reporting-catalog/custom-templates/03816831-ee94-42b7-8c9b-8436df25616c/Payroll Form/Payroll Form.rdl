@@ -1,0 +1,696 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<Report xmlns="http://schemas.microsoft.com/sqlserver/reporting/2016/01/reportdefinition" xmlns:rd="http://schemas.microsoft.com/SQLServer/reporting/reportdesigner">
+  <AutoRefresh>0</AutoRefresh>
+  <DataSources>
+    <DataSource Name="BQE_GlobalDataSource">
+      <ConnectionProperties>
+        <DataProvider>SQL</DataProvider>
+        <ConnectString>=Parameters!pConnectionString.Value</ConnectString>
+      </ConnectionProperties>
+      <rd:SecurityType>None</rd:SecurityType>
+      <rd:DataSourceID>04e4af47-843a-4855-bcf6-7290429dddcb</rd:DataSourceID>
+    </DataSource>
+  </DataSources>
+  <DataSets>
+    <DataSet Name="BQE_DS_EmployeeTimeCardSummary">
+      <Query>
+        <DataSourceName>BQE_GlobalDataSource</DataSourceName>
+        <QueryParameters>
+          <QueryParameter Name="@DateFrom">
+            <Value>=Parameters!DateFrom.Value</Value>
+            <rd:UserDefined>true</rd:UserDefined>
+          </QueryParameter>
+          <QueryParameter Name="@DateTo">
+            <Value>=Parameters!DateTo.Value</Value>
+            <rd:UserDefined>true</rd:UserDefined>
+          </QueryParameter>
+          <QueryParameter Name="@pMemorizedReportID">
+            <Value>=Parameters!pMemorizedReportID.Value</Value>
+            <rd:UserDefined>true</rd:UserDefined>
+          </QueryParameter>
+        </QueryParameters>
+        <CommandText>="DECLARE @FirstDate AS DATE; SET @FirstDate = '01/01/2024'; SET @FirstDate = ISNULL( ( SELECT MAX( CONVERT( DATE, dbo.BQE_UDF_GetStartDate( APIFilterDetail.TimePeriod, StartValue ) ) ) AS StartValueDate FROM APIFilter INNER JOIN APIFilterDetail ON APIFilter.APIFilter_ID = APIFilterDetail.APIFilter_ID INNER JOIN ReportFilter ON CAST( ReportFilter.ReportFilter_ID AS NVARCHAR(100) ) = APIFilterDetail.FilterID INNER JOIN ReportFilterBank ON ReportFilter.ReportFilterBank_ID = ReportFilterBank.ReportFilterBank_ID WHERE CONVERT( NVARCHAR(50), Entity_ID ) = @pMemorizedReportID AND ISNULL(ReportFilterBank.Type, 0) = 1 AND ISNULL(Operator, 0) = 9 AND ( APIFilterDetail.Field = 'TimeEntry.TEDate' ) ), @FirstDate ); DECLARE @LastDate AS DATE; SET @LastDate = '01/01/2099'; SET @LastDate = ISNULL( ( SELECT MAX( CONVERT( DATE, dbo.BQE_UDF_GetEndDate( APIFilterDetail.TimePeriod, EndValue ) ) ) AS EndValueDate FROM APIFilter INNER JOIN APIFilterDetail ON APIFilter.APIFilter_ID = APIFilterDetail.APIFilter_ID INNER JOIN ReportFilter ON CAST( ReportFilter.ReportFilter_ID AS NVARCHAR(100) ) = APIFilterDetail.FilterID INNER JOIN ReportFilterBank ON ReportFilter.ReportFilterBank_ID = ReportFilterBank.ReportFilterBank_ID WHERE CONVERT( NVARCHAR(50), Entity_ID ) = @pMemorizedReportID AND ISNULL(ReportFilterBank.Type, 0) = 1 AND ISNULL(Operator, 0) = 9 AND ( APIFilterDetail.Field = 'TimeEntry.TEDate' ) ), @LastDate ); ;WITH FilteredTimeKeys AS (               SELECT DISTINCT         PayrollEntity.Payroll_ID,         TimeEntry.TimeEntry_ID     FROM PayrollEntity     INNER JOIN TimeEntry         ON PayrollEntity.Entity_ID = TimeEntry.TimeEntry_ID     " &amp; Parameters!pTimeEntryCF.Value &amp; "     LEFT JOIN Project WITH (NOLOCK)         ON TimeEntry.Project_ID = Project.Project_ID     " &amp; Parameters!pProjectControl.Value &amp; "     " &amp; Parameters!pWhereParent.Value &amp; "     " &amp; Parameters!pProjectGroup.Value &amp; "     " &amp; Parameters!pProjectCF.Value &amp; "     LEFT JOIN Employee ProjectManager WITH (NOLOCK)         ON ProjectManager.Employee_ID = Project.Employee_ID     LEFT JOIN Employee AS Principal WITH (NOLOCK)         ON Project.Principal_ID = Principal.Employee_ID     LEFT JOIN Employee AS Originator WITH (NOLOCK)         ON Project.Originator_ID = Originator.Employee_ID     LEFT OUTER JOIN Activity         ON Activity.Activity_ID = TimeEntry.Activity_ID     " &amp; Parameters!pActivityControl.Value &amp; "     " &amp; Parameters!pActivityGroup.Value &amp; "     " &amp; Parameters!pActivityCF.Value &amp; "     LEFT OUTER JOIN Employee WITH (NOLOCK)         ON Employee.Employee_ID = TimeEntry.Employee_ID     " &amp; Parameters!pEmployeeGroup.Value &amp; "     " &amp; Parameters!pEmployeeCF.Value &amp; "     " &amp; Parameters!pVendorCF.Value &amp; "     " &amp; Parameters!pVendorGroup.Value &amp; "     LEFT JOIN Employee EmployeeManager WITH (NOLOCK)         ON Employee.EmpManager_ID = EmployeeManager.Employee_ID     LEFT JOIN Workflow WITH (NOLOCK)         ON Workflow.Entity_ID = TimeEntry.TimeEntry_ID        AND Workflow.WorkflowType IN (0, 1, 2)     INNER JOIN GustoPayroll gp         ON gp.GustoPayroll_ID = PayrollEntity.Payroll_ID     WHERE (1 = 1 " &amp; Parameters!pWhereClause.Value &amp; ")       AND DATEDIFF(DAY, gp.StartDate, gp.EndDate) = 6       AND RIGHT(RTRIM(Project.ProjectName), 4) = '(PW)' ), AddressKey AS (          SELECT Entity_ID, MAX(Address_ID) AS Address_ID     FROM Address     GROUP BY Entity_ID ), EntryData AS (     SELECT         k.Payroll_ID,         TimeEntry.TimeEntry_ID,         Employee.Employee_ID,         Employee.EmployeeID,         LTRIM(RTRIM(CONCAT(             ISNULL(Employee.EmpFName, ''), ' ',             CASE WHEN NULLIF(LTRIM(RTRIM(Employee.EmpMI)), '') IS NULL                  THEN '' ELSE LTRIM(RTRIM(Employee.EmpMI)) + ' ' END,             ISNULL(Employee.EmpLName, '')         ))) AS EmpName,         ISNULL(Employee.EmpFName, '') AS EmpFName,         ISNULL(Employee.EmpLName, '') AS EmpLName,         RIGHT(REPLACE(REPLACE(RTRIM(ISNULL(Employee.EmpSSN, '')), '-', ''), ' ', ''), 4) AS SSNLast4,         ISNULL(Address.Address1, '') AS Address1,         ISNULL(Address.Address2, '') AS Address2,         ISNULL(Address.City, '') AS City,         ISNULL(Address.State, '') AS State,         ISNULL(Address.Zip, '') AS Zip,         ISNULL(Project.RootProject_ID, Project.Project_ID) AS RootProject_ID,         RootProject.ProjectID AS RootProjectID,         RootProject.ProjectName AS RootProjectName,         gp.StartDate,         gp.EndDate,         gp.CheckDate,         ISNULL(TimeEntry.Classification, '') AS Classification,         ISNULL(TimeEntry.PayRate, 0) AS PayRate,         CASE WHEN TimeEntry.TEOT = 1 THEN 'OT' ELSE 'ST' END AS TimeType,         CASE WHEN TimeEntry.TEOT = 1 THEN 1 ELSE 0 END AS TimeTypeSort,         DATEDIFF(DAY, gp.StartDate, TimeEntry.TEDate) AS DayIndex,         ISNULL(TimeEntry.TEHours, 0) AS EntryHours     FROM FilteredTimeKeys k     INNER JOIN TimeEntry ON TimeEntry.TimeEntry_ID = k.TimeEntry_ID     INNER JOIN GustoPayroll gp ON gp.GustoPayroll_ID = k.Payroll_ID     INNER JOIN Employee ON Employee.Employee_ID = TimeEntry.Employee_ID     INNER JOIN Project ON Project.Project_ID = TimeEntry.Project_ID     INNER JOIN Project RootProject         ON RootProject.Project_ID = ISNULL(Project.RootProject_ID, Project.Project_ID)     LEFT JOIN AddressKey ON AddressKey.Entity_ID = Employee.Employee_ID     LEFT JOIN Address ON Address.Address_ID = AddressKey.Address_ID ), TimeRows AS (          SELECT         Payroll_ID, RootProject_ID, Employee_ID, Classification, PayRate, TimeType, TimeTypeSort,         MAX(EmployeeID) AS EmployeeID,         MAX(EmpName) AS EmpName,         MAX(EmpFName) AS EmpFName,         MAX(EmpLName) AS EmpLName,         MAX(SSNLast4) AS SSNLast4,         MAX(Address1) AS Address1,         MAX(Address2) AS Address2,         MAX(City) AS City,         MAX(State) AS State,         MAX(Zip) AS Zip,         MAX(RootProjectID) AS RootProjectID,         MAX(RootProjectName) AS RootProjectName,         MAX(StartDate) AS StartDate,         MAX(EndDate) AS EndDate,         MAX(CheckDate) AS CheckDate,         SUM(CASE WHEN DayIndex = 0 THEN EntryHours ELSE 0 END) AS HoursDay1,         SUM(CASE WHEN DayIndex = 1 THEN EntryHours ELSE 0 END) AS HoursDay2,         SUM(CASE WHEN DayIndex = 2 THEN EntryHours ELSE 0 END) AS HoursDay3,         SUM(CASE WHEN DayIndex = 3 THEN EntryHours ELSE 0 END) AS HoursDay4,         SUM(CASE WHEN DayIndex = 4 THEN EntryHours ELSE 0 END) AS HoursDay5,         SUM(CASE WHEN DayIndex = 5 THEN EntryHours ELSE 0 END) AS HoursDay6,         SUM(CASE WHEN DayIndex = 6 THEN EntryHours ELSE 0 END) AS HoursDay7,         SUM(CASE WHEN DayIndex BETWEEN 0 AND 6 THEN EntryHours ELSE 0 END) AS TotalHours,         SUM(CASE WHEN DayIndex BETWEEN 0 AND 6 THEN EntryHours * PayRate ELSE 0 END) AS ProjectGross     FROM EntryData     GROUP BY Payroll_ID, RootProject_ID, Employee_ID, Classification, PayRate, TimeType, TimeTypeSort     HAVING SUM(CASE WHEN DayIndex BETWEEN 0 AND 6 THEN 1 ELSE 0 END) &gt; 0 ), EmployeeRuns AS (     SELECT DISTINCT Payroll_ID, Employee_ID FROM TimeRows ), Paychecks AS (     SELECT DISTINCT         er.Payroll_ID,         er.Employee_ID,         gpec.GPEmpCompensation_ID,         ISNULL(gpec.GrossPay, 0) AS EmployeeGross,         ISNULL(gpec.NetPay, 0) AS NetPay,         CASE WHEN gpec.PaymentMethod = 1 THEN 'Check'              WHEN gpec.PaymentMethod = 0 THEN 'Direct Deposit'              ELSE 'Other' END AS PaymentType     FROM EmployeeRuns er     INNER JOIN PayrollIntegrationLinks pil         ON pil.CoreItem = er.Employee_ID        AND pil.EntityType = 1     INNER JOIN GPEmpCompensation gpec         ON gpec.ExtEmployee_ID = pil.PayrollItem        AND gpec.GustoPayroll_ID = er.Payroll_ID ), EmployeeTaxes AS (          SELECT         t.GustoPayroll_ID,         t.GPEmpCompensation_ID,         SUM(CASE WHEN t.Name IN ('Social Security', 'Medicare', 'Additional Medicare')                  THEN ISNULL(t.Amount, 0) ELSE 0 END) AS FICA,         SUM(CASE WHEN t.Name = 'Federal Income Tax' THEN ISNULL(t.Amount, 0) ELSE 0 END) AS FWH,         SUM(CASE WHEN t.Name = 'CA SDI' THEN ISNULL(t.Amount, 0) ELSE 0 END) AS SDI,         SUM(CASE WHEN t.Name = 'CA State Income Tax' THEN ISNULL(t.Amount, 0) ELSE 0 END) AS SWH     FROM GPTax t     WHERE t.Employer = 0       AND EXISTS (           SELECT 1 FROM Paychecks p           WHERE p.Payroll_ID = t.GustoPayroll_ID             AND p.GPEmpCompensation_ID = t.GPEmpCompensation_ID       )     GROUP BY t.GustoPayroll_ID, t.GPEmpCompensation_ID ), EmployeeBenefits AS (          SELECT b.GPEmpCompensation_ID, SUM(ISNULL(b.EmployeeDeduction, 0)) AS OtherDeduction     FROM GPEmpCompensationBenefit b     WHERE EXISTS (         SELECT 1 FROM Paychecks p         WHERE p.GPEmpCompensation_ID = b.GPEmpCompensation_ID     )     GROUP BY b.GPEmpCompensation_ID ) SELECT     tr.Payroll_ID,     p.GPEmpCompensation_ID,     tr.RootProject_ID,     tr.RootProjectID,     tr.RootProjectName,     tr.Employee_ID,     tr.EmployeeID,     tr.EmpName,     tr.EmpFName,     tr.EmpLName,     tr.SSNLast4,     tr.Address1,     tr.Address2,     tr.City,     tr.State,     tr.Zip,     tr.StartDate,     tr.EndDate,     tr.CheckDate,     tr.Classification,     tr.PayRate,     tr.TimeType,     tr.TimeTypeSort,     tr.HoursDay1, tr.HoursDay2, tr.HoursDay3, tr.HoursDay4,     tr.HoursDay5, tr.HoursDay6, tr.HoursDay7,     tr.TotalHours,     tr.ProjectGross,     p.EmployeeGross,     ISNULL(t.FICA, 0) AS FICA,     ISNULL(t.FWH, 0) AS FWH,     ISNULL(t.SDI, 0) AS SDI,     ISNULL(t.SWH, 0) AS SWH,     ISNULL(b.OtherDeduction, 0) AS OtherDeduction,     ISNULL(t.FICA, 0) + ISNULL(t.FWH, 0) + ISNULL(t.SDI, 0)         + ISNULL(t.SWH, 0) + ISNULL(b.OtherDeduction, 0) AS TotalDeductions,     p.NetPay,     p.PaymentType FROM TimeRows tr INNER JOIN Paychecks p     ON p.Payroll_ID = tr.Payroll_ID    AND p.Employee_ID = tr.Employee_ID LEFT JOIN EmployeeTaxes t     ON t.GustoPayroll_ID = p.Payroll_ID    AND t.GPEmpCompensation_ID = p.GPEmpCompensation_ID LEFT JOIN EmployeeBenefits b     ON b.GPEmpCompensation_ID = p.GPEmpCompensation_ID"</CommandText>
+      </Query>
+      <Fields><Field Name="RootProjectID"><DataField>RootProjectID</DataField><rd:TypeName>System.String</rd:TypeName></Field><Field Name="RootProjectName"><DataField>RootProjectName</DataField><rd:TypeName>System.String</rd:TypeName></Field><Field Name="EmployeeID"><DataField>EmployeeID</DataField><rd:TypeName>System.String</rd:TypeName></Field><Field Name="EmpName"><DataField>EmpName</DataField><rd:TypeName>System.String</rd:TypeName></Field><Field Name="EmpFName"><DataField>EmpFName</DataField><rd:TypeName>System.String</rd:TypeName></Field><Field Name="EmpLName"><DataField>EmpLName</DataField><rd:TypeName>System.String</rd:TypeName></Field><Field Name="SSNLast4"><DataField>SSNLast4</DataField><rd:TypeName>System.String</rd:TypeName></Field><Field Name="Address1"><DataField>Address1</DataField><rd:TypeName>System.String</rd:TypeName></Field><Field Name="Address2"><DataField>Address2</DataField><rd:TypeName>System.String</rd:TypeName></Field><Field Name="City"><DataField>City</DataField><rd:TypeName>System.String</rd:TypeName></Field><Field Name="State"><DataField>State</DataField><rd:TypeName>System.String</rd:TypeName></Field><Field Name="Zip"><DataField>Zip</DataField><rd:TypeName>System.String</rd:TypeName></Field><Field Name="Classification"><DataField>Classification</DataField><rd:TypeName>System.String</rd:TypeName></Field><Field Name="TimeType"><DataField>TimeType</DataField><rd:TypeName>System.String</rd:TypeName></Field><Field Name="PaymentType"><DataField>PaymentType</DataField><rd:TypeName>System.String</rd:TypeName></Field><Field Name="Payroll_ID"><DataField>Payroll_ID</DataField><rd:TypeName>System.Guid</rd:TypeName></Field><Field Name="GPEmpCompensation_ID"><DataField>GPEmpCompensation_ID</DataField><rd:TypeName>System.Guid</rd:TypeName></Field><Field Name="RootProject_ID"><DataField>RootProject_ID</DataField><rd:TypeName>System.Guid</rd:TypeName></Field><Field Name="Employee_ID"><DataField>Employee_ID</DataField><rd:TypeName>System.Guid</rd:TypeName></Field><Field Name="StartDate"><DataField>StartDate</DataField><rd:TypeName>System.DateTime</rd:TypeName></Field><Field Name="EndDate"><DataField>EndDate</DataField><rd:TypeName>System.DateTime</rd:TypeName></Field><Field Name="CheckDate"><DataField>CheckDate</DataField><rd:TypeName>System.DateTime</rd:TypeName></Field><Field Name="PayRate"><DataField>PayRate</DataField><rd:TypeName>System.Decimal</rd:TypeName></Field><Field Name="HoursDay1"><DataField>HoursDay1</DataField><rd:TypeName>System.Decimal</rd:TypeName></Field><Field Name="HoursDay2"><DataField>HoursDay2</DataField><rd:TypeName>System.Decimal</rd:TypeName></Field><Field Name="HoursDay3"><DataField>HoursDay3</DataField><rd:TypeName>System.Decimal</rd:TypeName></Field><Field Name="HoursDay4"><DataField>HoursDay4</DataField><rd:TypeName>System.Decimal</rd:TypeName></Field><Field Name="HoursDay5"><DataField>HoursDay5</DataField><rd:TypeName>System.Decimal</rd:TypeName></Field><Field Name="HoursDay6"><DataField>HoursDay6</DataField><rd:TypeName>System.Decimal</rd:TypeName></Field><Field Name="HoursDay7"><DataField>HoursDay7</DataField><rd:TypeName>System.Decimal</rd:TypeName></Field><Field Name="TotalHours"><DataField>TotalHours</DataField><rd:TypeName>System.Decimal</rd:TypeName></Field><Field Name="ProjectGross"><DataField>ProjectGross</DataField><rd:TypeName>System.Decimal</rd:TypeName></Field><Field Name="EmployeeGross"><DataField>EmployeeGross</DataField><rd:TypeName>System.Decimal</rd:TypeName></Field><Field Name="FICA"><DataField>FICA</DataField><rd:TypeName>System.Decimal</rd:TypeName></Field><Field Name="FWH"><DataField>FWH</DataField><rd:TypeName>System.Decimal</rd:TypeName></Field><Field Name="SDI"><DataField>SDI</DataField><rd:TypeName>System.Decimal</rd:TypeName></Field><Field Name="SWH"><DataField>SWH</DataField><rd:TypeName>System.Decimal</rd:TypeName></Field><Field Name="OtherDeduction"><DataField>OtherDeduction</DataField><rd:TypeName>System.Decimal</rd:TypeName></Field><Field Name="TotalDeductions"><DataField>TotalDeductions</DataField><rd:TypeName>System.Decimal</rd:TypeName></Field><Field Name="NetPay"><DataField>NetPay</DataField><rd:TypeName>System.Decimal</rd:TypeName></Field><Field Name="TimeTypeSort"><DataField>TimeTypeSort</DataField><rd:TypeName>System.Int32</rd:TypeName></Field></Fields></DataSet>
+    <DataSet Name="BQE_DS_CustomLabels">
+      <Query>
+        <DataSourceName>BQE_GlobalDataSource</DataSourceName>
+        <QueryParameters>
+          <QueryParameter Name="pTimeOffset">
+            <Value>=Parameters!pTimeOffset.Value</Value>
+            <rd:UserDefined>true</rd:UserDefined>
+          </QueryParameter>
+        </QueryParameters>
+        <CommandText>SELECT        EntityType, cFieldName, cFieldCaption, cFieldMask, CONVERT(DATE,dbo.BQE_UDF_GetStartDateWithOffset( 1,GETDATE(),@pTimeOffset)) ConvertedTimeZone
+FROM            CustomLabel WITH(NOLOCK) where EntityType IN(9,7)</CommandText>
+      </Query>
+      <Fields>
+        <Field Name="EntityType">
+          <DataField>EntityType</DataField>
+          <rd:TypeName>System.Int32</rd:TypeName>
+        </Field>
+        <Field Name="cFieldName">
+          <DataField>cFieldName</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="cFieldCaption">
+          <DataField>cFieldCaption</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="cFieldMask">
+          <DataField>cFieldMask</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="ConvertedTimeZone">
+          <DataField>ConvertedTimeZone</DataField>
+          <rd:UserDefined>true</rd:UserDefined>
+        </Field>
+      </Fields>
+    </DataSet>
+    <DataSet Name="BQE_DS_Filters">
+      <Query>
+        <DataSourceName>BQE_GlobalDataSource</DataSourceName>
+        <QueryParameters>
+          <QueryParameter Name="@pMemorizedReportID">
+            <Value>=Parameters!pMemorizedReportID.Value</Value>
+          </QueryParameter>
+          <QueryParameter Name="@pTimeOffset">
+            <Value>=Parameters!pTimeOffset.Value</Value>
+            <rd:UserDefined>true</rd:UserDefined>
+          </QueryParameter>
+        </QueryParameters>
+        <CommandType>StoredProcedure</CommandType>
+        <CommandText>BQE_DS_FiltersWithOffset</CommandText>
+      </Query>
+      <Fields>
+        <Field Name="Entity_ID">
+          <DataField>Entity_ID</DataField>
+          <rd:TypeName>System.Guid</rd:TypeName>
+        </Field>
+        <Field Name="ReportFilterName">
+          <DataField>ReportFilterName</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="StartValue">
+          <DataField>StartValue</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="EndValue">
+          <DataField>EndValue</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="Operator">
+          <DataField>Operator</DataField>
+          <rd:TypeName>System.Int16</rd:TypeName>
+        </Field>
+        <Field Name="StartValueDate">
+          <DataField>StartValueDate</DataField>
+          <rd:TypeName>System.DateTime</rd:TypeName>
+        </Field>
+        <Field Name="fCount">
+          <DataField>fCount</DataField>
+          <rd:TypeName>System.Int32</rd:TypeName>
+        </Field>
+        <Field Name="EndValueDate">
+          <DataField>EndValueDate</DataField>
+          <rd:TypeName>System.DateTime</rd:TypeName>
+        </Field>
+        <Field Name="RowNumber">
+          <DataField>RowNumber</DataField>
+          <rd:TypeName>System.Int64</rd:TypeName>
+        </Field>
+        <Field Name="Type">
+          <DataField>Type</DataField>
+          <rd:TypeName>System.Int16</rd:TypeName>
+        </Field>
+        <Field Name="ApiFilter_ID">
+          <DataField>ApiFilter_ID</DataField>
+          <rd:UserDefined>true</rd:UserDefined>
+        </Field>
+        <Field Name="ApiFilterDetail_ID">
+          <DataField>ApiFilterDetail_ID</DataField>
+          <rd:UserDefined>true</rd:UserDefined>
+        </Field>
+        <Field Name="CustomFilterName">
+          <DataField>CustomFilterName</DataField>
+          <rd:UserDefined>true</rd:UserDefined>
+        </Field>
+        <Field Name="CustomFilterValue">
+          <DataField>CustomFilterValue</DataField>
+          <rd:UserDefined>true</rd:UserDefined>
+        </Field>
+        <Field Name="Conjunction">
+          <DataField>Conjunction</DataField>
+          <rd:UserDefined>true</rd:UserDefined>
+        </Field>
+        <Field Name="SortOrder">
+          <DataField>SortOrder</DataField>
+          <rd:UserDefined>true</rd:UserDefined>
+        </Field>
+        <Field Name="ValueString">
+          <DataField>ValueString</DataField>
+          <rd:UserDefined>true</rd:UserDefined>
+        </Field>
+        <Field Name="DisplayMore">
+          <DataField>DisplayMore</DataField>
+          <rd:UserDefined>true</rd:UserDefined>
+        </Field>
+        <Field Name="FirstFilterDetailId">
+          <DataField>FirstFilterDetailId</DataField>
+          <rd:UserDefined>true</rd:UserDefined>
+        </Field>
+      </Fields>
+    </DataSet>
+  </DataSets>
+  <ReportSections>
+    <ReportSection>
+      <Body>
+        <ReportItems><Tablix Name="PayrollForm"><TablixBody><TablixColumns><TablixColumn><Width>1.32000in</Width></TablixColumn><TablixColumn><Width>1.25000in</Width></TablixColumn><TablixColumn><Width>0.24000in</Width></TablixColumn><TablixColumn><Width>0.28000in</Width></TablixColumn><TablixColumn><Width>0.28000in</Width></TablixColumn><TablixColumn><Width>0.28000in</Width></TablixColumn><TablixColumn><Width>0.28000in</Width></TablixColumn><TablixColumn><Width>0.28000in</Width></TablixColumn><TablixColumn><Width>0.28000in</Width></TablixColumn><TablixColumn><Width>0.28000in</Width></TablixColumn><TablixColumn><Width>0.40000in</Width></TablixColumn><TablixColumn><Width>0.53000in</Width></TablixColumn><TablixColumn><Width>0.68000in</Width></TablixColumn><TablixColumn><Width>0.44000in</Width></TablixColumn><TablixColumn><Width>0.44000in</Width></TablixColumn><TablixColumn><Width>0.44000in</Width></TablixColumn><TablixColumn><Width>0.44000in</Width></TablixColumn><TablixColumn><Width>0.44000in</Width></TablixColumn><TablixColumn><Width>0.50000in</Width></TablixColumn><TablixColumn><Width>0.62000in</Width></TablixColumn><TablixColumn><Width>0.50000in</Width></TablixColumn><TablixColumn><Width>0.30000in</Width></TablixColumn></TablixColumns><TablixRows><TablixRow><Height>0.36000in</Height><TablixCells><TablixCell><CellContents><Textbox Name="PF_Text1"><CanGrow>true</CanGrow><CanShrink>false</CanShrink><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value>Payroll</Value><Style><FontFamily>Arial</FontFamily><FontSize>10pt</FontSize><FontWeight>Bold</FontWeight><Color>Black</Color></Style></TextRun></TextRuns><Style><TextAlign>Center</TextAlign></Style></Paragraph><Paragraph><TextRuns><TextRun><Value>(For Contractor's Optional Use; See Instructions, Form WH-347 Inst.)</Value><Style><FontFamily>Arial</FontFamily><FontSize>8pt</FontSize><FontWeight>Bold</FontWeight><Color>Black</Color></Style></TextRun></TextRuns><Style><TextAlign>Center</TextAlign></Style></Paragraph></Paragraphs><Style><Border><Style>None</Style></Border><TopBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></TopBorder><LeftBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></LeftBorder><BottomBorder><Color>Black</Color><Style>None</Style><Width>0.5pt</Width></BottomBorder><RightBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></RightBorder><VerticalAlign>Middle</VerticalAlign><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight><PaddingTop>1pt</PaddingTop><PaddingBottom>1pt</PaddingBottom></Style></Textbox><ColSpan>22</ColSpan></CellContents></TablixCell><TablixCell/><TablixCell/><TablixCell/><TablixCell/><TablixCell/><TablixCell/><TablixCell/><TablixCell/><TablixCell/><TablixCell/><TablixCell/><TablixCell/><TablixCell/><TablixCell/><TablixCell/><TablixCell/><TablixCell/><TablixCell/><TablixCell/><TablixCell/><TablixCell/></TablixCells></TablixRow><TablixRow><Height>0.17000in</Height><TablixCells><TablixCell><CellContents><Textbox Name="PF_Text2"><CanGrow>true</CanGrow><CanShrink>false</CanShrink><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value>Persons are not required to respond to the collection of information unless it displays a currently valid OMB control number.</Value><Style><FontFamily>Arial</FontFamily><FontSize>6.5pt</FontSize><FontWeight>Normal</FontWeight><Color>Black</Color></Style></TextRun></TextRuns><Style><TextAlign>Center</TextAlign></Style></Paragraph></Paragraphs><Style><Border><Style>None</Style></Border><TopBorder><Color>Black</Color><Style>None</Style><Width>0.5pt</Width></TopBorder><LeftBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></LeftBorder><BottomBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></BottomBorder><RightBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></RightBorder><VerticalAlign>Middle</VerticalAlign><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight><PaddingTop>1pt</PaddingTop><PaddingBottom>1pt</PaddingBottom></Style></Textbox><ColSpan>22</ColSpan></CellContents></TablixCell><TablixCell/><TablixCell/><TablixCell/><TablixCell/><TablixCell/><TablixCell/><TablixCell/><TablixCell/><TablixCell/><TablixCell/><TablixCell/><TablixCell/><TablixCell/><TablixCell/><TablixCell/><TablixCell/><TablixCell/><TablixCell/><TablixCell/><TablixCell/><TablixCell/></TablixCells></TablixRow><TablixRow><Height>0.48000in</Height><TablixCells><TablixCell><CellContents><Textbox Name="PF_Text3"><CanGrow>true</CanGrow><CanShrink>false</CanShrink><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value>NAME OF CONTRACTOR                    OR SUBCONTRACTOR</Value><Style><FontFamily>Arial</FontFamily><FontSize>7pt</FontSize><FontWeight>Normal</FontWeight><Color>Black</Color></Style></TextRun></TextRuns><Style><TextAlign>Left</TextAlign></Style></Paragraph><Paragraph><TextRuns><TextRun><Value>=Parameters!pCompanyName.Value</Value><Style><FontFamily>Arial</FontFamily><FontSize>8pt</FontSize><FontWeight>Bold</FontWeight><Color>Black</Color></Style></TextRun></TextRuns><Style><TextAlign>Left</TextAlign></Style></Paragraph></Paragraphs><Style><Border><Style>None</Style></Border><TopBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></TopBorder><LeftBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></LeftBorder><BottomBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></BottomBorder><RightBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></RightBorder><VerticalAlign>Middle</VerticalAlign><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight><PaddingTop>1pt</PaddingTop><PaddingBottom>1pt</PaddingBottom></Style></Textbox><ColSpan>11</ColSpan></CellContents></TablixCell><TablixCell/><TablixCell/><TablixCell/><TablixCell/><TablixCell/><TablixCell/><TablixCell/><TablixCell/><TablixCell/><TablixCell/><TablixCell><CellContents><Textbox Name="PF_Text4"><CanGrow>true</CanGrow><CanShrink>false</CanShrink><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value>Address</Value><Style><FontFamily>Arial</FontFamily><FontSize>7pt</FontSize><FontWeight>Normal</FontWeight><Color>Black</Color></Style></TextRun></TextRuns><Style><TextAlign>Left</TextAlign></Style></Paragraph><Paragraph><TextRuns><TextRun><Value>PO Box 828</Value><Style><FontFamily>Arial</FontFamily><FontSize>8pt</FontSize><FontWeight>Bold</FontWeight><Color>Black</Color></Style></TextRun></TextRuns><Style><TextAlign>Left</TextAlign></Style></Paragraph><Paragraph><TextRuns><TextRun><Value>Woodland, CA 95776</Value><Style><FontFamily>Arial</FontFamily><FontSize>8pt</FontSize><FontWeight>Bold</FontWeight><Color>Black</Color></Style></TextRun></TextRuns><Style><TextAlign>Left</TextAlign></Style></Paragraph></Paragraphs><Style><Border><Style>None</Style></Border><TopBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></TopBorder><LeftBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></LeftBorder><BottomBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></BottomBorder><RightBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></RightBorder><VerticalAlign>Middle</VerticalAlign><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight><PaddingTop>1pt</PaddingTop><PaddingBottom>1pt</PaddingBottom></Style></Textbox><ColSpan>11</ColSpan></CellContents></TablixCell><TablixCell/><TablixCell/><TablixCell/><TablixCell/><TablixCell/><TablixCell/><TablixCell/><TablixCell/><TablixCell/><TablixCell/></TablixCells></TablixRow><TablixRow><Height>0.50000in</Height><TablixCells><TablixCell><CellContents><Textbox Name="PF_Text5"><CanGrow>true</CanGrow><CanShrink>false</CanShrink><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value>PAYROLL NO.</Value><Style><FontFamily>Arial</FontFamily><FontSize>7pt</FontSize><FontWeight>Normal</FontWeight><Color>Black</Color></Style></TextRun></TextRuns><Style><TextAlign>Left</TextAlign></Style></Paragraph></Paragraphs><Style><Border><Style>None</Style></Border><TopBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></TopBorder><LeftBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></LeftBorder><BottomBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></BottomBorder><RightBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></RightBorder><VerticalAlign>Top</VerticalAlign><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight><PaddingTop>1pt</PaddingTop><PaddingBottom>1pt</PaddingBottom></Style></Textbox></CellContents></TablixCell><TablixCell><CellContents><Textbox Name="PF_Text6"><CanGrow>true</CanGrow><CanShrink>false</CanShrink><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value>FOR WEEK ENDING</Value><Style><FontFamily>Arial</FontFamily><FontSize>7pt</FontSize><FontWeight>Normal</FontWeight><Color>Black</Color></Style></TextRun></TextRuns><Style><TextAlign>Left</TextAlign></Style></Paragraph><Paragraph><TextRuns><TextRun><Value>=Format(First(Fields!EndDate.Value, "RootProjectGroup"), "dddd, MMMM d, yyyy")</Value><Style><FontFamily>Arial</FontFamily><FontSize>7.5pt</FontSize><FontWeight>Bold</FontWeight><Color>Black</Color></Style></TextRun></TextRuns><Style><TextAlign>Left</TextAlign></Style></Paragraph></Paragraphs><Style><Border><Style>None</Style></Border><TopBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></TopBorder><LeftBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></LeftBorder><BottomBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></BottomBorder><RightBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></RightBorder><VerticalAlign>Middle</VerticalAlign><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight><PaddingTop>1pt</PaddingTop><PaddingBottom>1pt</PaddingBottom></Style></Textbox><ColSpan>5</ColSpan></CellContents></TablixCell><TablixCell/><TablixCell/><TablixCell/><TablixCell/><TablixCell><CellContents><Textbox Name="PF_Text7"><CanGrow>true</CanGrow><CanShrink>false</CanShrink><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value>PROJECT DESCRIPTION</Value><Style><FontFamily>Arial</FontFamily><FontSize>7pt</FontSize><FontWeight>Normal</FontWeight><Color>Black</Color></Style></TextRun></TextRuns><Style><TextAlign>Left</TextAlign></Style></Paragraph><Paragraph><TextRuns><TextRun><Value>=First(Fields!RootProjectName.Value, "RootProjectGroup")</Value><Style><FontFamily>Arial</FontFamily><FontSize>7.5pt</FontSize><FontWeight>Bold</FontWeight><Color>Black</Color></Style></TextRun></TextRuns><Style><TextAlign>Left</TextAlign></Style></Paragraph></Paragraphs><Style><Border><Style>None</Style></Border><TopBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></TopBorder><LeftBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></LeftBorder><BottomBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></BottomBorder><RightBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></RightBorder><VerticalAlign>Middle</VerticalAlign><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight><PaddingTop>1pt</PaddingTop><PaddingBottom>1pt</PaddingBottom></Style></Textbox><ColSpan>12</ColSpan></CellContents></TablixCell><TablixCell/><TablixCell/><TablixCell/><TablixCell/><TablixCell/><TablixCell/><TablixCell/><TablixCell/><TablixCell/><TablixCell/><TablixCell/><TablixCell><CellContents><Textbox Name="PF_Text8"><CanGrow>true</CanGrow><CanShrink>false</CanShrink><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value>PROJECT OR CONTRACT NO.</Value><Style><FontFamily>Arial</FontFamily><FontSize>6.5pt</FontSize><FontWeight>Normal</FontWeight><Color>Black</Color></Style></TextRun></TextRuns><Style><TextAlign>Left</TextAlign></Style></Paragraph><Paragraph><TextRuns><TextRun><Value>=First(Fields!RootProjectID.Value, "RootProjectGroup")</Value><Style><FontFamily>Arial</FontFamily><FontSize>7.5pt</FontSize><FontWeight>Bold</FontWeight><Color>Black</Color></Style></TextRun></TextRuns><Style><TextAlign>Left</TextAlign></Style></Paragraph></Paragraphs><Style><Border><Style>None</Style></Border><TopBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></TopBorder><LeftBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></LeftBorder><BottomBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></BottomBorder><RightBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></RightBorder><VerticalAlign>Middle</VerticalAlign><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight><PaddingTop>1pt</PaddingTop><PaddingBottom>1pt</PaddingBottom></Style></Textbox><ColSpan>4</ColSpan></CellContents></TablixCell><TablixCell/><TablixCell/><TablixCell/></TablixCells></TablixRow><TablixRow><Height>0.20000in</Height><TablixCells><TablixCell><CellContents><Textbox Name="PF_Text9"><CanGrow>true</CanGrow><CanShrink>false</CanShrink><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value></Value><Style><FontFamily>Arial</FontFamily><FontSize>7pt</FontSize><FontWeight>Normal</FontWeight><Color>Black</Color></Style></TextRun></TextRuns><Style><TextAlign>Left</TextAlign></Style></Paragraph></Paragraphs><Style><Border><Style>None</Style></Border><TopBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></TopBorder><LeftBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></LeftBorder><BottomBorder><Color>Black</Color><Style>None</Style><Width>0.5pt</Width></BottomBorder><RightBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></RightBorder><VerticalAlign>Middle</VerticalAlign><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight><PaddingTop>1pt</PaddingTop><PaddingBottom>1pt</PaddingBottom></Style></Textbox></CellContents></TablixCell><TablixCell><CellContents><Textbox Name="PF_Text10"><CanGrow>true</CanGrow><CanShrink>false</CanShrink><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value></Value><Style><FontFamily>Arial</FontFamily><FontSize>7pt</FontSize><FontWeight>Normal</FontWeight><Color>Black</Color></Style></TextRun></TextRuns><Style><TextAlign>Left</TextAlign></Style></Paragraph></Paragraphs><Style><Border><Style>None</Style></Border><TopBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></TopBorder><LeftBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></LeftBorder><BottomBorder><Color>Black</Color><Style>None</Style><Width>0.5pt</Width></BottomBorder><RightBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></RightBorder><VerticalAlign>Middle</VerticalAlign><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight><PaddingTop>1pt</PaddingTop><PaddingBottom>1pt</PaddingBottom></Style></Textbox></CellContents></TablixCell><TablixCell><CellContents><Textbox Name="PF_Text11"><CanGrow>true</CanGrow><CanShrink>false</CanShrink><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value></Value><Style><FontFamily>Arial</FontFamily><FontSize>7pt</FontSize><FontWeight>Normal</FontWeight><Color>Black</Color></Style></TextRun></TextRuns><Style><TextAlign>Left</TextAlign></Style></Paragraph></Paragraphs><Style><Border><Style>None</Style></Border><TopBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></TopBorder><LeftBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></LeftBorder><BottomBorder><Color>Black</Color><Style>None</Style><Width>0.5pt</Width></BottomBorder><RightBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></RightBorder><VerticalAlign>Middle</VerticalAlign><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight><PaddingTop>1pt</PaddingTop><PaddingBottom>1pt</PaddingBottom></Style></Textbox></CellContents></TablixCell><TablixCell><CellContents><Textbox Name="PF_Text12"><CanGrow>true</CanGrow><CanShrink>false</CanShrink><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value>Hours Worked Each Day</Value><Style><FontFamily>Arial</FontFamily><FontSize>7pt</FontSize><FontWeight>Normal</FontWeight><Color>Black</Color></Style></TextRun></TextRuns><Style><TextAlign>Center</TextAlign></Style></Paragraph></Paragraphs><Style><Border><Style>None</Style></Border><TopBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></TopBorder><LeftBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></LeftBorder><BottomBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></BottomBorder><RightBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></RightBorder><VerticalAlign>Middle</VerticalAlign><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight><PaddingTop>1pt</PaddingTop><PaddingBottom>1pt</PaddingBottom></Style></Textbox><ColSpan>7</ColSpan></CellContents></TablixCell><TablixCell/><TablixCell/><TablixCell/><TablixCell/><TablixCell/><TablixCell/><TablixCell><CellContents><Textbox Name="PF_Text13"><CanGrow>true</CanGrow><CanShrink>false</CanShrink><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value></Value><Style><FontFamily>Arial</FontFamily><FontSize>7pt</FontSize><FontWeight>Normal</FontWeight><Color>Black</Color></Style></TextRun></TextRuns><Style><TextAlign>Left</TextAlign></Style></Paragraph></Paragraphs><Style><Border><Style>None</Style></Border><TopBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></TopBorder><LeftBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></LeftBorder><BottomBorder><Color>Black</Color><Style>None</Style><Width>0.5pt</Width></BottomBorder><RightBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></RightBorder><VerticalAlign>Middle</VerticalAlign><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight><PaddingTop>1pt</PaddingTop><PaddingBottom>1pt</PaddingBottom></Style></Textbox></CellContents></TablixCell><TablixCell><CellContents><Textbox Name="PF_Text14"><CanGrow>true</CanGrow><CanShrink>false</CanShrink><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value></Value><Style><FontFamily>Arial</FontFamily><FontSize>7pt</FontSize><FontWeight>Normal</FontWeight><Color>Black</Color></Style></TextRun></TextRuns><Style><TextAlign>Left</TextAlign></Style></Paragraph></Paragraphs><Style><Border><Style>None</Style></Border><TopBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></TopBorder><LeftBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></LeftBorder><BottomBorder><Color>Black</Color><Style>None</Style><Width>0.5pt</Width></BottomBorder><RightBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></RightBorder><VerticalAlign>Middle</VerticalAlign><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight><PaddingTop>1pt</PaddingTop><PaddingBottom>1pt</PaddingBottom></Style></Textbox></CellContents></TablixCell><TablixCell><CellContents><Textbox Name="PF_Text15"><CanGrow>true</CanGrow><CanShrink>false</CanShrink><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value></Value><Style><FontFamily>Arial</FontFamily><FontSize>7pt</FontSize><FontWeight>Normal</FontWeight><Color>Black</Color></Style></TextRun></TextRuns><Style><TextAlign>Left</TextAlign></Style></Paragraph></Paragraphs><Style><Border><Style>None</Style></Border><TopBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></TopBorder><LeftBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></LeftBorder><BottomBorder><Color>Black</Color><Style>None</Style><Width>0.5pt</Width></BottomBorder><RightBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></RightBorder><VerticalAlign>Middle</VerticalAlign><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight><PaddingTop>1pt</PaddingTop><PaddingBottom>1pt</PaddingBottom></Style></Textbox></CellContents></TablixCell><TablixCell><CellContents><Textbox Name="PF_Text16"><CanGrow>true</CanGrow><CanShrink>false</CanShrink><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value>Deductions</Value><Style><FontFamily>Arial</FontFamily><FontSize>7pt</FontSize><FontWeight>Normal</FontWeight><Color>Black</Color></Style></TextRun></TextRuns><Style><TextAlign>Center</TextAlign></Style></Paragraph></Paragraphs><Style><Border><Style>None</Style></Border><TopBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></TopBorder><LeftBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></LeftBorder><BottomBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></BottomBorder><RightBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></RightBorder><VerticalAlign>Middle</VerticalAlign><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight><PaddingTop>1pt</PaddingTop><PaddingBottom>1pt</PaddingBottom></Style></Textbox><ColSpan>6</ColSpan></CellContents></TablixCell><TablixCell/><TablixCell/><TablixCell/><TablixCell/><TablixCell/><TablixCell><CellContents><Textbox Name="PF_Text17"><CanGrow>true</CanGrow><CanShrink>false</CanShrink><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value></Value><Style><FontFamily>Arial</FontFamily><FontSize>7pt</FontSize><FontWeight>Normal</FontWeight><Color>Black</Color></Style></TextRun></TextRuns><Style><TextAlign>Left</TextAlign></Style></Paragraph></Paragraphs><Style><Border><Style>None</Style></Border><TopBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></TopBorder><LeftBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></LeftBorder><BottomBorder><Color>Black</Color><Style>None</Style><Width>0.5pt</Width></BottomBorder><RightBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></RightBorder><VerticalAlign>Middle</VerticalAlign><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight><PaddingTop>1pt</PaddingTop><PaddingBottom>1pt</PaddingBottom></Style></Textbox></CellContents></TablixCell><TablixCell><CellContents><Textbox Name="PF_Text18"><CanGrow>true</CanGrow><CanShrink>false</CanShrink><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value></Value><Style><FontFamily>Arial</FontFamily><FontSize>7pt</FontSize><FontWeight>Normal</FontWeight><Color>Black</Color></Style></TextRun></TextRuns><Style><TextAlign>Left</TextAlign></Style></Paragraph></Paragraphs><Style><Border><Style>None</Style></Border><TopBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></TopBorder><LeftBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></LeftBorder><BottomBorder><Color>Black</Color><Style>None</Style><Width>0.5pt</Width></BottomBorder><RightBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></RightBorder><VerticalAlign>Middle</VerticalAlign><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight><PaddingTop>1pt</PaddingTop><PaddingBottom>1pt</PaddingBottom></Style></Textbox></CellContents></TablixCell><TablixCell><CellContents><Textbox Name="PF_Text19"><CanGrow>true</CanGrow><CanShrink>false</CanShrink><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value></Value><Style><FontFamily>Arial</FontFamily><FontSize>7pt</FontSize><FontWeight>Normal</FontWeight><Color>Black</Color></Style></TextRun></TextRuns><Style><TextAlign>Left</TextAlign></Style></Paragraph></Paragraphs><Style><Border><Style>None</Style></Border><TopBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></TopBorder><LeftBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></LeftBorder><BottomBorder><Color>Black</Color><Style>None</Style><Width>0.5pt</Width></BottomBorder><RightBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></RightBorder><VerticalAlign>Middle</VerticalAlign><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight><PaddingTop>1pt</PaddingTop><PaddingBottom>1pt</PaddingBottom></Style></Textbox></CellContents></TablixCell></TablixCells></TablixRow><TablixRow><Height>0.48000in</Height><TablixCells><TablixCell><CellContents><Textbox Name="PF_Text20"><CanGrow>true</CanGrow><CanShrink>false</CanShrink><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value>Name and Individual
+Identifying Number
+of Worker</Value><Style><FontFamily>Arial</FontFamily><FontSize>6.7pt</FontSize><FontWeight>Normal</FontWeight><Color>Black</Color></Style></TextRun></TextRuns><Style><TextAlign>Center</TextAlign></Style></Paragraph></Paragraphs><Style><Border><Style>None</Style></Border><TopBorder><Color>Black</Color><Style>None</Style><Width>0.5pt</Width></TopBorder><LeftBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></LeftBorder><BottomBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></BottomBorder><RightBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></RightBorder><VerticalAlign>Middle</VerticalAlign><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight><PaddingTop>1pt</PaddingTop><PaddingBottom>1pt</PaddingBottom></Style></Textbox></CellContents></TablixCell><TablixCell><CellContents><Textbox Name="PF_Text21"><CanGrow>true</CanGrow><CanShrink>false</CanShrink><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value>Work
+Classifications</Value><Style><FontFamily>Arial</FontFamily><FontSize>6.7pt</FontSize><FontWeight>Normal</FontWeight><Color>Black</Color></Style></TextRun></TextRuns><Style><TextAlign>Center</TextAlign></Style></Paragraph></Paragraphs><Style><Border><Style>None</Style></Border><TopBorder><Color>Black</Color><Style>None</Style><Width>0.5pt</Width></TopBorder><LeftBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></LeftBorder><BottomBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></BottomBorder><RightBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></RightBorder><VerticalAlign>Middle</VerticalAlign><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight><PaddingTop>1pt</PaddingTop><PaddingBottom>1pt</PaddingBottom></Style></Textbox></CellContents></TablixCell><TablixCell><CellContents><Textbox Name="PF_Text22"><CanGrow>true</CanGrow><CanShrink>false</CanShrink><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value>OT
+or
+ST</Value><Style><FontFamily>Arial</FontFamily><FontSize>6pt</FontSize><FontWeight>Normal</FontWeight><Color>Black</Color></Style></TextRun></TextRuns><Style><TextAlign>Center</TextAlign></Style></Paragraph></Paragraphs><Style><Border><Style>None</Style></Border><TopBorder><Color>Black</Color><Style>None</Style><Width>0.5pt</Width></TopBorder><LeftBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></LeftBorder><BottomBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></BottomBorder><RightBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></RightBorder><VerticalAlign>Middle</VerticalAlign><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight><PaddingTop>1pt</PaddingTop><PaddingBottom>1pt</PaddingBottom></Style></Textbox></CellContents></TablixCell><TablixCell><CellContents><Textbox Name="PF_Text23"><CanGrow>true</CanGrow><CanShrink>false</CanShrink><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value>=UCase(Format(DateAdd("d", 0, First(Fields!StartDate.Value, "RootProjectGroup")), "ddd")) &amp; vbCrLf &amp; Format(DateAdd("d", 0, First(Fields!StartDate.Value, "RootProjectGroup")), "MM-dd")</Value><Style><FontFamily>Arial</FontFamily><FontSize>6pt</FontSize><FontWeight>Normal</FontWeight><Color>Black</Color></Style></TextRun></TextRuns><Style><TextAlign>Center</TextAlign></Style></Paragraph></Paragraphs><Style><Border><Style>None</Style></Border><TopBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></TopBorder><LeftBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></LeftBorder><BottomBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></BottomBorder><RightBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></RightBorder><VerticalAlign>Middle</VerticalAlign><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight><PaddingTop>1pt</PaddingTop><PaddingBottom>1pt</PaddingBottom></Style></Textbox></CellContents></TablixCell><TablixCell><CellContents><Textbox Name="PF_Text24"><CanGrow>true</CanGrow><CanShrink>false</CanShrink><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value>=UCase(Format(DateAdd("d", 1, First(Fields!StartDate.Value, "RootProjectGroup")), "ddd")) &amp; vbCrLf &amp; Format(DateAdd("d", 1, First(Fields!StartDate.Value, "RootProjectGroup")), "MM-dd")</Value><Style><FontFamily>Arial</FontFamily><FontSize>6pt</FontSize><FontWeight>Normal</FontWeight><Color>Black</Color></Style></TextRun></TextRuns><Style><TextAlign>Center</TextAlign></Style></Paragraph></Paragraphs><Style><Border><Style>None</Style></Border><TopBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></TopBorder><LeftBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></LeftBorder><BottomBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></BottomBorder><RightBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></RightBorder><VerticalAlign>Middle</VerticalAlign><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight><PaddingTop>1pt</PaddingTop><PaddingBottom>1pt</PaddingBottom></Style></Textbox></CellContents></TablixCell><TablixCell><CellContents><Textbox Name="PF_Text25"><CanGrow>true</CanGrow><CanShrink>false</CanShrink><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value>=UCase(Format(DateAdd("d", 2, First(Fields!StartDate.Value, "RootProjectGroup")), "ddd")) &amp; vbCrLf &amp; Format(DateAdd("d", 2, First(Fields!StartDate.Value, "RootProjectGroup")), "MM-dd")</Value><Style><FontFamily>Arial</FontFamily><FontSize>6pt</FontSize><FontWeight>Normal</FontWeight><Color>Black</Color></Style></TextRun></TextRuns><Style><TextAlign>Center</TextAlign></Style></Paragraph></Paragraphs><Style><Border><Style>None</Style></Border><TopBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></TopBorder><LeftBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></LeftBorder><BottomBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></BottomBorder><RightBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></RightBorder><VerticalAlign>Middle</VerticalAlign><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight><PaddingTop>1pt</PaddingTop><PaddingBottom>1pt</PaddingBottom></Style></Textbox></CellContents></TablixCell><TablixCell><CellContents><Textbox Name="PF_Text26"><CanGrow>true</CanGrow><CanShrink>false</CanShrink><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value>=UCase(Format(DateAdd("d", 3, First(Fields!StartDate.Value, "RootProjectGroup")), "ddd")) &amp; vbCrLf &amp; Format(DateAdd("d", 3, First(Fields!StartDate.Value, "RootProjectGroup")), "MM-dd")</Value><Style><FontFamily>Arial</FontFamily><FontSize>6pt</FontSize><FontWeight>Normal</FontWeight><Color>Black</Color></Style></TextRun></TextRuns><Style><TextAlign>Center</TextAlign></Style></Paragraph></Paragraphs><Style><Border><Style>None</Style></Border><TopBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></TopBorder><LeftBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></LeftBorder><BottomBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></BottomBorder><RightBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></RightBorder><VerticalAlign>Middle</VerticalAlign><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight><PaddingTop>1pt</PaddingTop><PaddingBottom>1pt</PaddingBottom></Style></Textbox></CellContents></TablixCell><TablixCell><CellContents><Textbox Name="PF_Text27"><CanGrow>true</CanGrow><CanShrink>false</CanShrink><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value>=UCase(Format(DateAdd("d", 4, First(Fields!StartDate.Value, "RootProjectGroup")), "ddd")) &amp; vbCrLf &amp; Format(DateAdd("d", 4, First(Fields!StartDate.Value, "RootProjectGroup")), "MM-dd")</Value><Style><FontFamily>Arial</FontFamily><FontSize>6pt</FontSize><FontWeight>Normal</FontWeight><Color>Black</Color></Style></TextRun></TextRuns><Style><TextAlign>Center</TextAlign></Style></Paragraph></Paragraphs><Style><Border><Style>None</Style></Border><TopBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></TopBorder><LeftBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></LeftBorder><BottomBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></BottomBorder><RightBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></RightBorder><VerticalAlign>Middle</VerticalAlign><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight><PaddingTop>1pt</PaddingTop><PaddingBottom>1pt</PaddingBottom></Style></Textbox></CellContents></TablixCell><TablixCell><CellContents><Textbox Name="PF_Text28"><CanGrow>true</CanGrow><CanShrink>false</CanShrink><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value>=UCase(Format(DateAdd("d", 5, First(Fields!StartDate.Value, "RootProjectGroup")), "ddd")) &amp; vbCrLf &amp; Format(DateAdd("d", 5, First(Fields!StartDate.Value, "RootProjectGroup")), "MM-dd")</Value><Style><FontFamily>Arial</FontFamily><FontSize>6pt</FontSize><FontWeight>Normal</FontWeight><Color>Black</Color></Style></TextRun></TextRuns><Style><TextAlign>Center</TextAlign></Style></Paragraph></Paragraphs><Style><Border><Style>None</Style></Border><TopBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></TopBorder><LeftBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></LeftBorder><BottomBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></BottomBorder><RightBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></RightBorder><VerticalAlign>Middle</VerticalAlign><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight><PaddingTop>1pt</PaddingTop><PaddingBottom>1pt</PaddingBottom></Style></Textbox></CellContents></TablixCell><TablixCell><CellContents><Textbox Name="PF_Text29"><CanGrow>true</CanGrow><CanShrink>false</CanShrink><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value>=UCase(Format(DateAdd("d", 6, First(Fields!StartDate.Value, "RootProjectGroup")), "ddd")) &amp; vbCrLf &amp; Format(DateAdd("d", 6, First(Fields!StartDate.Value, "RootProjectGroup")), "MM-dd")</Value><Style><FontFamily>Arial</FontFamily><FontSize>6pt</FontSize><FontWeight>Normal</FontWeight><Color>Black</Color></Style></TextRun></TextRuns><Style><TextAlign>Center</TextAlign></Style></Paragraph></Paragraphs><Style><Border><Style>None</Style></Border><TopBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></TopBorder><LeftBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></LeftBorder><BottomBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></BottomBorder><RightBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></RightBorder><VerticalAlign>Middle</VerticalAlign><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight><PaddingTop>1pt</PaddingTop><PaddingBottom>1pt</PaddingBottom></Style></Textbox></CellContents></TablixCell><TablixCell><CellContents><Textbox Name="PF_Text30"><CanGrow>true</CanGrow><CanShrink>false</CanShrink><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value>Total
+Hours</Value><Style><FontFamily>Arial</FontFamily><FontSize>6.2pt</FontSize><FontWeight>Normal</FontWeight><Color>Black</Color></Style></TextRun></TextRuns><Style><TextAlign>Center</TextAlign></Style></Paragraph></Paragraphs><Style><Border><Style>None</Style></Border><TopBorder><Color>Black</Color><Style>None</Style><Width>0.5pt</Width></TopBorder><LeftBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></LeftBorder><BottomBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></BottomBorder><RightBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></RightBorder><VerticalAlign>Middle</VerticalAlign><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight><PaddingTop>1pt</PaddingTop><PaddingBottom>1pt</PaddingBottom></Style></Textbox></CellContents></TablixCell><TablixCell><CellContents><Textbox Name="PF_Text31"><CanGrow>true</CanGrow><CanShrink>false</CanShrink><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value>Rate of Pay
+Hourly/Cash
+Fringe</Value><Style><FontFamily>Arial</FontFamily><FontSize>6.2pt</FontSize><FontWeight>Normal</FontWeight><Color>Black</Color></Style></TextRun></TextRuns><Style><TextAlign>Center</TextAlign></Style></Paragraph></Paragraphs><Style><Border><Style>None</Style></Border><TopBorder><Color>Black</Color><Style>None</Style><Width>0.5pt</Width></TopBorder><LeftBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></LeftBorder><BottomBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></BottomBorder><RightBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></RightBorder><VerticalAlign>Middle</VerticalAlign><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight><PaddingTop>1pt</PaddingTop><PaddingBottom>1pt</PaddingBottom></Style></Textbox></CellContents></TablixCell><TablixCell><CellContents><Textbox Name="PF_Text32"><CanGrow>true</CanGrow><CanShrink>false</CanShrink><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value>Gross Amount
+Earned
+Project /
+All Projects</Value><Style><FontFamily>Arial</FontFamily><FontSize>6.2pt</FontSize><FontWeight>Normal</FontWeight><Color>Black</Color></Style></TextRun></TextRuns><Style><TextAlign>Center</TextAlign></Style></Paragraph></Paragraphs><Style><Border><Style>None</Style></Border><TopBorder><Color>Black</Color><Style>None</Style><Width>0.5pt</Width></TopBorder><LeftBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></LeftBorder><BottomBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></BottomBorder><RightBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></RightBorder><VerticalAlign>Middle</VerticalAlign><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight><PaddingTop>1pt</PaddingTop><PaddingBottom>1pt</PaddingBottom></Style></Textbox></CellContents></TablixCell><TablixCell><CellContents><Textbox Name="PF_Text33"><CanGrow>true</CanGrow><CanShrink>false</CanShrink><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value>FICA</Value><Style><FontFamily>Arial</FontFamily><FontSize>6.4pt</FontSize><FontWeight>Normal</FontWeight><Color>Black</Color></Style></TextRun></TextRuns><Style><TextAlign>Center</TextAlign></Style></Paragraph></Paragraphs><Style><Border><Style>None</Style></Border><TopBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></TopBorder><LeftBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></LeftBorder><BottomBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></BottomBorder><RightBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></RightBorder><VerticalAlign>Middle</VerticalAlign><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight><PaddingTop>1pt</PaddingTop><PaddingBottom>1pt</PaddingBottom></Style></Textbox></CellContents></TablixCell><TablixCell><CellContents><Textbox Name="PF_Text34"><CanGrow>true</CanGrow><CanShrink>false</CanShrink><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value>FWH</Value><Style><FontFamily>Arial</FontFamily><FontSize>6.4pt</FontSize><FontWeight>Normal</FontWeight><Color>Black</Color></Style></TextRun></TextRuns><Style><TextAlign>Center</TextAlign></Style></Paragraph></Paragraphs><Style><Border><Style>None</Style></Border><TopBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></TopBorder><LeftBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></LeftBorder><BottomBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></BottomBorder><RightBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></RightBorder><VerticalAlign>Middle</VerticalAlign><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight><PaddingTop>1pt</PaddingTop><PaddingBottom>1pt</PaddingBottom></Style></Textbox></CellContents></TablixCell><TablixCell><CellContents><Textbox Name="PF_Text35"><CanGrow>true</CanGrow><CanShrink>false</CanShrink><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value>SDI</Value><Style><FontFamily>Arial</FontFamily><FontSize>6.4pt</FontSize><FontWeight>Normal</FontWeight><Color>Black</Color></Style></TextRun></TextRuns><Style><TextAlign>Center</TextAlign></Style></Paragraph></Paragraphs><Style><Border><Style>None</Style></Border><TopBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></TopBorder><LeftBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></LeftBorder><BottomBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></BottomBorder><RightBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></RightBorder><VerticalAlign>Middle</VerticalAlign><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight><PaddingTop>1pt</PaddingTop><PaddingBottom>1pt</PaddingBottom></Style></Textbox></CellContents></TablixCell><TablixCell><CellContents><Textbox Name="PF_Text36"><CanGrow>true</CanGrow><CanShrink>false</CanShrink><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value>SWH</Value><Style><FontFamily>Arial</FontFamily><FontSize>6.4pt</FontSize><FontWeight>Normal</FontWeight><Color>Black</Color></Style></TextRun></TextRuns><Style><TextAlign>Center</TextAlign></Style></Paragraph></Paragraphs><Style><Border><Style>None</Style></Border><TopBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></TopBorder><LeftBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></LeftBorder><BottomBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></BottomBorder><RightBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></RightBorder><VerticalAlign>Middle</VerticalAlign><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight><PaddingTop>1pt</PaddingTop><PaddingBottom>1pt</PaddingBottom></Style></Textbox></CellContents></TablixCell><TablixCell><CellContents><Textbox Name="PF_Text37"><CanGrow>true</CanGrow><CanShrink>false</CanShrink><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value>Other</Value><Style><FontFamily>Arial</FontFamily><FontSize>6.4pt</FontSize><FontWeight>Normal</FontWeight><Color>Black</Color></Style></TextRun></TextRuns><Style><TextAlign>Center</TextAlign></Style></Paragraph></Paragraphs><Style><Border><Style>None</Style></Border><TopBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></TopBorder><LeftBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></LeftBorder><BottomBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></BottomBorder><RightBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></RightBorder><VerticalAlign>Middle</VerticalAlign><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight><PaddingTop>1pt</PaddingTop><PaddingBottom>1pt</PaddingBottom></Style></Textbox></CellContents></TablixCell><TablixCell><CellContents><Textbox Name="PF_Text38"><CanGrow>true</CanGrow><CanShrink>false</CanShrink><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value>Total
+Deduct</Value><Style><FontFamily>Arial</FontFamily><FontSize>6.4pt</FontSize><FontWeight>Normal</FontWeight><Color>Black</Color></Style></TextRun></TextRuns><Style><TextAlign>Center</TextAlign></Style></Paragraph></Paragraphs><Style><Border><Style>None</Style></Border><TopBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></TopBorder><LeftBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></LeftBorder><BottomBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></BottomBorder><RightBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></RightBorder><VerticalAlign>Middle</VerticalAlign><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight><PaddingTop>1pt</PaddingTop><PaddingBottom>1pt</PaddingBottom></Style></Textbox></CellContents></TablixCell><TablixCell><CellContents><Textbox Name="PF_Text39"><CanGrow>true</CanGrow><CanShrink>false</CanShrink><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value>Net Pay</Value><Style><FontFamily>Arial</FontFamily><FontSize>6.2pt</FontSize><FontWeight>Normal</FontWeight><Color>Black</Color></Style></TextRun></TextRuns><Style><TextAlign>Center</TextAlign></Style></Paragraph></Paragraphs><Style><Border><Style>None</Style></Border><TopBorder><Color>Black</Color><Style>None</Style><Width>0.5pt</Width></TopBorder><LeftBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></LeftBorder><BottomBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></BottomBorder><RightBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></RightBorder><VerticalAlign>Middle</VerticalAlign><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight><PaddingTop>1pt</PaddingTop><PaddingBottom>1pt</PaddingBottom></Style></Textbox></CellContents></TablixCell><TablixCell><CellContents><Textbox Name="PF_Text40"><CanGrow>true</CanGrow><CanShrink>false</CanShrink><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value>Payment
+Type</Value><Style><FontFamily>Arial</FontFamily><FontSize>6.2pt</FontSize><FontWeight>Normal</FontWeight><Color>Black</Color></Style></TextRun></TextRuns><Style><TextAlign>Center</TextAlign></Style></Paragraph></Paragraphs><Style><Border><Style>None</Style></Border><TopBorder><Color>Black</Color><Style>None</Style><Width>0.5pt</Width></TopBorder><LeftBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></LeftBorder><BottomBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></BottomBorder><RightBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></RightBorder><VerticalAlign>Middle</VerticalAlign><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight><PaddingTop>1pt</PaddingTop><PaddingBottom>1pt</PaddingBottom></Style></Textbox></CellContents></TablixCell><TablixCell><CellContents><Textbox Name="PF_Text41"><CanGrow>true</CanGrow><CanShrink>false</CanShrink><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value>Check #</Value><Style><FontFamily>Arial</FontFamily><FontSize>6.2pt</FontSize><FontWeight>Normal</FontWeight><Color>Black</Color></Style></TextRun></TextRuns><Style><TextAlign>Center</TextAlign></Style></Paragraph></Paragraphs><Style><Border><Style>None</Style></Border><TopBorder><Color>Black</Color><Style>None</Style><Width>0.5pt</Width></TopBorder><LeftBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></LeftBorder><BottomBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></BottomBorder><RightBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></RightBorder><VerticalAlign>Middle</VerticalAlign><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight><PaddingTop>1pt</PaddingTop><PaddingBottom>1pt</PaddingBottom></Style></Textbox></CellContents></TablixCell></TablixCells></TablixRow><TablixRow><Height>0.80000in</Height><TablixCells><TablixCell><CellContents><Textbox Name="PF_Text42"><CanGrow>true</CanGrow><CanShrink>false</CanShrink><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value>=First(Fields!EmpName.Value)</Value><Style><FontFamily>Arial</FontFamily><FontSize>7pt</FontSize><FontWeight>Normal</FontWeight><Color>Black</Color></Style></TextRun></TextRuns><Style><TextAlign>Left</TextAlign></Style></Paragraph><Paragraph><TextRuns><TextRun><Value>=Code.WorkerAddress(First(Fields!Address1.Value), First(Fields!Address2.Value), First(Fields!City.Value), First(Fields!State.Value), First(Fields!Zip.Value))</Value><Style><FontFamily>Arial</FontFamily><FontSize>6.6pt</FontSize><FontWeight>Normal</FontWeight><Color>Black</Color></Style></TextRun></TextRuns><Style><TextAlign>Left</TextAlign></Style></Paragraph><Paragraph><TextRuns><TextRun><Value>=First(Fields!SSNLast4.Value)</Value><Style><FontFamily>Arial</FontFamily><FontSize>7pt</FontSize><FontWeight>Normal</FontWeight><Color>Black</Color></Style></TextRun></TextRuns><Style><TextAlign>Left</TextAlign></Style></Paragraph></Paragraphs><Style><Border><Style>None</Style></Border><TopBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></TopBorder><LeftBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></LeftBorder><BottomBorder><Color>Black</Color><Style>None</Style><Width>0.5pt</Width></BottomBorder><RightBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></RightBorder><VerticalAlign>Top</VerticalAlign><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight><PaddingTop>1pt</PaddingTop><PaddingBottom>1pt</PaddingBottom></Style></Textbox></CellContents></TablixCell><TablixCell><CellContents><Textbox Name="PF_Text43"><CanGrow>true</CanGrow><CanShrink>false</CanShrink><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value>=Fields!Classification.Value</Value><Style><FontFamily>Arial</FontFamily><FontSize>7pt</FontSize><FontWeight>Normal</FontWeight><Color>Black</Color></Style></TextRun></TextRuns><Style><TextAlign>Left</TextAlign></Style></Paragraph></Paragraphs><Style><Border><Style>None</Style></Border><TopBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></TopBorder><LeftBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></LeftBorder><BottomBorder><Color>Black</Color><Style>None</Style><Width>0.5pt</Width></BottomBorder><RightBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></RightBorder><VerticalAlign>Top</VerticalAlign><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight><PaddingTop>1pt</PaddingTop><PaddingBottom>1pt</PaddingBottom></Style></Textbox></CellContents></TablixCell><TablixCell><CellContents><Textbox Name="PF_Text44"><CanGrow>true</CanGrow><CanShrink>false</CanShrink><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value></Value><Style><FontFamily>Arial</FontFamily><FontSize>7pt</FontSize><FontWeight>Normal</FontWeight><Color>Black</Color></Style></TextRun></TextRuns><Style><TextAlign>Left</TextAlign></Style></Paragraph></Paragraphs><Style><Border><Style>None</Style></Border><TopBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></TopBorder><LeftBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></LeftBorder><BottomBorder><Color>Black</Color><Style>None</Style><Width>0.5pt</Width></BottomBorder><RightBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></RightBorder><VerticalAlign>Middle</VerticalAlign><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight><PaddingTop>1pt</PaddingTop><PaddingBottom>1pt</PaddingBottom></Style></Textbox></CellContents></TablixCell><TablixCell><CellContents><Textbox Name="PF_Text45"><CanGrow>true</CanGrow><CanShrink>false</CanShrink><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value></Value><Style><FontFamily>Arial</FontFamily><FontSize>7pt</FontSize><FontWeight>Normal</FontWeight><Color>Black</Color></Style></TextRun></TextRuns><Style><TextAlign>Left</TextAlign></Style></Paragraph></Paragraphs><Style><Border><Style>None</Style></Border><TopBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></TopBorder><LeftBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></LeftBorder><BottomBorder><Color>Black</Color><Style>None</Style><Width>0.5pt</Width></BottomBorder><RightBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></RightBorder><VerticalAlign>Middle</VerticalAlign><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight><PaddingTop>1pt</PaddingTop><PaddingBottom>1pt</PaddingBottom></Style></Textbox></CellContents></TablixCell><TablixCell><CellContents><Textbox Name="PF_Text46"><CanGrow>true</CanGrow><CanShrink>false</CanShrink><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value></Value><Style><FontFamily>Arial</FontFamily><FontSize>7pt</FontSize><FontWeight>Normal</FontWeight><Color>Black</Color></Style></TextRun></TextRuns><Style><TextAlign>Left</TextAlign></Style></Paragraph></Paragraphs><Style><Border><Style>None</Style></Border><TopBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></TopBorder><LeftBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></LeftBorder><BottomBorder><Color>Black</Color><Style>None</Style><Width>0.5pt</Width></BottomBorder><RightBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></RightBorder><VerticalAlign>Middle</VerticalAlign><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight><PaddingTop>1pt</PaddingTop><PaddingBottom>1pt</PaddingBottom></Style></Textbox></CellContents></TablixCell><TablixCell><CellContents><Textbox Name="PF_Text47"><CanGrow>true</CanGrow><CanShrink>false</CanShrink><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value></Value><Style><FontFamily>Arial</FontFamily><FontSize>7pt</FontSize><FontWeight>Normal</FontWeight><Color>Black</Color></Style></TextRun></TextRuns><Style><TextAlign>Left</TextAlign></Style></Paragraph></Paragraphs><Style><Border><Style>None</Style></Border><TopBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></TopBorder><LeftBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></LeftBorder><BottomBorder><Color>Black</Color><Style>None</Style><Width>0.5pt</Width></BottomBorder><RightBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></RightBorder><VerticalAlign>Middle</VerticalAlign><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight><PaddingTop>1pt</PaddingTop><PaddingBottom>1pt</PaddingBottom></Style></Textbox></CellContents></TablixCell><TablixCell><CellContents><Textbox Name="PF_Text48"><CanGrow>true</CanGrow><CanShrink>false</CanShrink><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value></Value><Style><FontFamily>Arial</FontFamily><FontSize>7pt</FontSize><FontWeight>Normal</FontWeight><Color>Black</Color></Style></TextRun></TextRuns><Style><TextAlign>Left</TextAlign></Style></Paragraph></Paragraphs><Style><Border><Style>None</Style></Border><TopBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></TopBorder><LeftBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></LeftBorder><BottomBorder><Color>Black</Color><Style>None</Style><Width>0.5pt</Width></BottomBorder><RightBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></RightBorder><VerticalAlign>Middle</VerticalAlign><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight><PaddingTop>1pt</PaddingTop><PaddingBottom>1pt</PaddingBottom></Style></Textbox></CellContents></TablixCell><TablixCell><CellContents><Textbox Name="PF_Text49"><CanGrow>true</CanGrow><CanShrink>false</CanShrink><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value></Value><Style><FontFamily>Arial</FontFamily><FontSize>7pt</FontSize><FontWeight>Normal</FontWeight><Color>Black</Color></Style></TextRun></TextRuns><Style><TextAlign>Left</TextAlign></Style></Paragraph></Paragraphs><Style><Border><Style>None</Style></Border><TopBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></TopBorder><LeftBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></LeftBorder><BottomBorder><Color>Black</Color><Style>None</Style><Width>0.5pt</Width></BottomBorder><RightBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></RightBorder><VerticalAlign>Middle</VerticalAlign><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight><PaddingTop>1pt</PaddingTop><PaddingBottom>1pt</PaddingBottom></Style></Textbox></CellContents></TablixCell><TablixCell><CellContents><Textbox Name="PF_Text50"><CanGrow>true</CanGrow><CanShrink>false</CanShrink><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value></Value><Style><FontFamily>Arial</FontFamily><FontSize>7pt</FontSize><FontWeight>Normal</FontWeight><Color>Black</Color></Style></TextRun></TextRuns><Style><TextAlign>Left</TextAlign></Style></Paragraph></Paragraphs><Style><Border><Style>None</Style></Border><TopBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></TopBorder><LeftBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></LeftBorder><BottomBorder><Color>Black</Color><Style>None</Style><Width>0.5pt</Width></BottomBorder><RightBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></RightBorder><VerticalAlign>Middle</VerticalAlign><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight><PaddingTop>1pt</PaddingTop><PaddingBottom>1pt</PaddingBottom></Style></Textbox></CellContents></TablixCell><TablixCell><CellContents><Textbox Name="PF_Text51"><CanGrow>true</CanGrow><CanShrink>false</CanShrink><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value></Value><Style><FontFamily>Arial</FontFamily><FontSize>7pt</FontSize><FontWeight>Normal</FontWeight><Color>Black</Color></Style></TextRun></TextRuns><Style><TextAlign>Left</TextAlign></Style></Paragraph></Paragraphs><Style><Border><Style>None</Style></Border><TopBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></TopBorder><LeftBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></LeftBorder><BottomBorder><Color>Black</Color><Style>None</Style><Width>0.5pt</Width></BottomBorder><RightBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></RightBorder><VerticalAlign>Middle</VerticalAlign><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight><PaddingTop>1pt</PaddingTop><PaddingBottom>1pt</PaddingBottom></Style></Textbox></CellContents></TablixCell><TablixCell><CellContents><Textbox Name="PF_Text52"><CanGrow>true</CanGrow><CanShrink>false</CanShrink><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value></Value><Style><FontFamily>Arial</FontFamily><FontSize>7pt</FontSize><FontWeight>Normal</FontWeight><Color>Black</Color></Style></TextRun></TextRuns><Style><TextAlign>Left</TextAlign></Style></Paragraph></Paragraphs><Style><Border><Style>None</Style></Border><TopBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></TopBorder><LeftBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></LeftBorder><BottomBorder><Color>Black</Color><Style>None</Style><Width>0.5pt</Width></BottomBorder><RightBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></RightBorder><VerticalAlign>Middle</VerticalAlign><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight><PaddingTop>1pt</PaddingTop><PaddingBottom>1pt</PaddingBottom></Style></Textbox></CellContents></TablixCell><TablixCell><CellContents><Textbox Name="PF_Text53"><CanGrow>true</CanGrow><CanShrink>false</CanShrink><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value></Value><Style><FontFamily>Arial</FontFamily><FontSize>7pt</FontSize><FontWeight>Normal</FontWeight><Color>Black</Color></Style></TextRun></TextRuns><Style><TextAlign>Left</TextAlign></Style></Paragraph></Paragraphs><Style><Border><Style>None</Style></Border><TopBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></TopBorder><LeftBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></LeftBorder><BottomBorder><Color>Black</Color><Style>None</Style><Width>0.5pt</Width></BottomBorder><RightBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></RightBorder><VerticalAlign>Middle</VerticalAlign><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight><PaddingTop>1pt</PaddingTop><PaddingBottom>1pt</PaddingBottom></Style></Textbox></CellContents></TablixCell><TablixCell><CellContents><Textbox Name="PF_Text54"><CanGrow>true</CanGrow><CanShrink>false</CanShrink><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value>=Sum(Fields!ProjectGross.Value, "RateGroup")</Value><Style><FontFamily>Arial</FontFamily><FontSize>6.5pt</FontSize><FontWeight>Normal</FontWeight><Color>Black</Color><Format>0.00</Format></Style></TextRun></TextRuns><SpaceAfter>18pt</SpaceAfter><Style><TextAlign>Right</TextAlign></Style></Paragraph><Paragraph><TextRuns><TextRun><Value>=First(Fields!EmployeeGross.Value, "EmployeeGroup")</Value><Style><FontFamily>Arial</FontFamily><FontSize>6.5pt</FontSize><FontWeight>Normal</FontWeight><Color>Black</Color><Format>0.00</Format></Style></TextRun></TextRuns><Style><TextAlign>Right</TextAlign></Style></Paragraph></Paragraphs><Style><Border><Style>None</Style></Border><TopBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></TopBorder><LeftBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></LeftBorder><BottomBorder><Color>Black</Color><Style>None</Style><Width>0.5pt</Width></BottomBorder><RightBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></RightBorder><VerticalAlign>Bottom</VerticalAlign><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight><PaddingTop>1pt</PaddingTop><PaddingBottom>1pt</PaddingBottom></Style></Textbox></CellContents></TablixCell><TablixCell><CellContents><Textbox Name="PF_Text55"><CanGrow>true</CanGrow><CanShrink>false</CanShrink><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value>=First(Fields!FICA.Value, "EmployeeGroup")</Value><Style><FontFamily>Arial</FontFamily><FontSize>6.5pt</FontSize><FontWeight>Normal</FontWeight><Color>Black</Color><Format>0.00</Format></Style></TextRun></TextRuns><Style><TextAlign>Right</TextAlign></Style></Paragraph></Paragraphs><Style><Border><Style>None</Style></Border><TopBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></TopBorder><LeftBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></LeftBorder><BottomBorder><Color>Black</Color><Style>None</Style><Width>0.5pt</Width></BottomBorder><RightBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></RightBorder><VerticalAlign>Bottom</VerticalAlign><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight><PaddingTop>1pt</PaddingTop><PaddingBottom>1pt</PaddingBottom></Style></Textbox></CellContents></TablixCell><TablixCell><CellContents><Textbox Name="PF_Text56"><CanGrow>true</CanGrow><CanShrink>false</CanShrink><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value>=First(Fields!FWH.Value, "EmployeeGroup")</Value><Style><FontFamily>Arial</FontFamily><FontSize>6.5pt</FontSize><FontWeight>Normal</FontWeight><Color>Black</Color><Format>0.00</Format></Style></TextRun></TextRuns><Style><TextAlign>Right</TextAlign></Style></Paragraph></Paragraphs><Style><Border><Style>None</Style></Border><TopBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></TopBorder><LeftBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></LeftBorder><BottomBorder><Color>Black</Color><Style>None</Style><Width>0.5pt</Width></BottomBorder><RightBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></RightBorder><VerticalAlign>Bottom</VerticalAlign><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight><PaddingTop>1pt</PaddingTop><PaddingBottom>1pt</PaddingBottom></Style></Textbox></CellContents></TablixCell><TablixCell><CellContents><Textbox Name="PF_Text57"><CanGrow>true</CanGrow><CanShrink>false</CanShrink><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value>=First(Fields!SDI.Value, "EmployeeGroup")</Value><Style><FontFamily>Arial</FontFamily><FontSize>6.5pt</FontSize><FontWeight>Normal</FontWeight><Color>Black</Color><Format>0.00</Format></Style></TextRun></TextRuns><Style><TextAlign>Right</TextAlign></Style></Paragraph></Paragraphs><Style><Border><Style>None</Style></Border><TopBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></TopBorder><LeftBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></LeftBorder><BottomBorder><Color>Black</Color><Style>None</Style><Width>0.5pt</Width></BottomBorder><RightBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></RightBorder><VerticalAlign>Bottom</VerticalAlign><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight><PaddingTop>1pt</PaddingTop><PaddingBottom>1pt</PaddingBottom></Style></Textbox></CellContents></TablixCell><TablixCell><CellContents><Textbox Name="PF_Text58"><CanGrow>true</CanGrow><CanShrink>false</CanShrink><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value>=First(Fields!SWH.Value, "EmployeeGroup")</Value><Style><FontFamily>Arial</FontFamily><FontSize>6.5pt</FontSize><FontWeight>Normal</FontWeight><Color>Black</Color><Format>0.00</Format></Style></TextRun></TextRuns><Style><TextAlign>Right</TextAlign></Style></Paragraph></Paragraphs><Style><Border><Style>None</Style></Border><TopBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></TopBorder><LeftBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></LeftBorder><BottomBorder><Color>Black</Color><Style>None</Style><Width>0.5pt</Width></BottomBorder><RightBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></RightBorder><VerticalAlign>Bottom</VerticalAlign><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight><PaddingTop>1pt</PaddingTop><PaddingBottom>1pt</PaddingBottom></Style></Textbox></CellContents></TablixCell><TablixCell><CellContents><Textbox Name="PF_Text59"><CanGrow>true</CanGrow><CanShrink>false</CanShrink><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value>=First(Fields!OtherDeduction.Value, "EmployeeGroup")</Value><Style><FontFamily>Arial</FontFamily><FontSize>6.5pt</FontSize><FontWeight>Normal</FontWeight><Color>Black</Color><Format>0.00</Format></Style></TextRun></TextRuns><Style><TextAlign>Right</TextAlign></Style></Paragraph></Paragraphs><Style><Border><Style>None</Style></Border><TopBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></TopBorder><LeftBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></LeftBorder><BottomBorder><Color>Black</Color><Style>None</Style><Width>0.5pt</Width></BottomBorder><RightBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></RightBorder><VerticalAlign>Bottom</VerticalAlign><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight><PaddingTop>1pt</PaddingTop><PaddingBottom>1pt</PaddingBottom></Style></Textbox></CellContents></TablixCell><TablixCell><CellContents><Textbox Name="PF_Text60"><CanGrow>true</CanGrow><CanShrink>false</CanShrink><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value>=First(Fields!TotalDeductions.Value, "EmployeeGroup")</Value><Style><FontFamily>Arial</FontFamily><FontSize>6.5pt</FontSize><FontWeight>Normal</FontWeight><Color>Black</Color><Format>0.00</Format></Style></TextRun></TextRuns><Style><TextAlign>Right</TextAlign></Style></Paragraph></Paragraphs><Style><Border><Style>None</Style></Border><TopBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></TopBorder><LeftBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></LeftBorder><BottomBorder><Color>Black</Color><Style>None</Style><Width>0.5pt</Width></BottomBorder><RightBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></RightBorder><VerticalAlign>Bottom</VerticalAlign><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight><PaddingTop>1pt</PaddingTop><PaddingBottom>1pt</PaddingBottom></Style></Textbox></CellContents></TablixCell><TablixCell><CellContents><Textbox Name="PF_Text61"><CanGrow>true</CanGrow><CanShrink>false</CanShrink><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value>=First(Fields!NetPay.Value, "EmployeeGroup")</Value><Style><FontFamily>Arial</FontFamily><FontSize>6.5pt</FontSize><FontWeight>Normal</FontWeight><Color>Black</Color><Format>0.00</Format></Style></TextRun></TextRuns><Style><TextAlign>Right</TextAlign></Style></Paragraph></Paragraphs><Style><Border><Style>None</Style></Border><TopBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></TopBorder><LeftBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></LeftBorder><BottomBorder><Color>Black</Color><Style>None</Style><Width>0.5pt</Width></BottomBorder><RightBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></RightBorder><VerticalAlign>Bottom</VerticalAlign><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight><PaddingTop>1pt</PaddingTop><PaddingBottom>1pt</PaddingBottom></Style></Textbox></CellContents></TablixCell><TablixCell><CellContents><Textbox Name="PF_Text62"><CanGrow>true</CanGrow><CanShrink>false</CanShrink><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value>=First(Fields!PaymentType.Value, "EmployeeGroup")</Value><Style><FontFamily>Arial</FontFamily><FontSize>6.4pt</FontSize><FontWeight>Normal</FontWeight><Color>Black</Color></Style></TextRun></TextRuns><Style><TextAlign>Center</TextAlign></Style></Paragraph></Paragraphs><Style><Border><Style>None</Style></Border><TopBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></TopBorder><LeftBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></LeftBorder><BottomBorder><Color>Black</Color><Style>None</Style><Width>0.5pt</Width></BottomBorder><RightBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></RightBorder><VerticalAlign>Bottom</VerticalAlign><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight><PaddingTop>1pt</PaddingTop><PaddingBottom>1pt</PaddingBottom></Style></Textbox></CellContents></TablixCell><TablixCell><CellContents><Textbox Name="PF_Text63"><CanGrow>true</CanGrow><CanShrink>false</CanShrink><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value></Value><Style><FontFamily>Arial</FontFamily><FontSize>7pt</FontSize><FontWeight>Normal</FontWeight><Color>Black</Color></Style></TextRun></TextRuns><Style><TextAlign>Left</TextAlign></Style></Paragraph></Paragraphs><Style><Border><Style>None</Style></Border><TopBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></TopBorder><LeftBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></LeftBorder><BottomBorder><Color>Black</Color><Style>None</Style><Width>0.5pt</Width></BottomBorder><RightBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></RightBorder><VerticalAlign>Middle</VerticalAlign><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight><PaddingTop>1pt</PaddingTop><PaddingBottom>1pt</PaddingBottom></Style></Textbox></CellContents></TablixCell></TablixCells></TablixRow><TablixRow><Height>0.20000in</Height><TablixCells><TablixCell><CellContents><Textbox Name="PF_Text64"><CanGrow>true</CanGrow><CanShrink>false</CanShrink><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value></Value><Style><FontFamily>Arial</FontFamily><FontSize>7pt</FontSize><FontWeight>Normal</FontWeight><Color>Black</Color></Style></TextRun></TextRuns><Style><TextAlign>Left</TextAlign></Style></Paragraph></Paragraphs><Style><Border><Style>None</Style></Border><TopBorder><Color>Black</Color><Style>None</Style><Width>0.5pt</Width></TopBorder><LeftBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></LeftBorder><BottomBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></BottomBorder><RightBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></RightBorder><VerticalAlign>Middle</VerticalAlign><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight><PaddingTop>1pt</PaddingTop><PaddingBottom>1pt</PaddingBottom></Style></Textbox></CellContents></TablixCell><TablixCell><CellContents><Textbox Name="PF_Text65"><CanGrow>true</CanGrow><CanShrink>false</CanShrink><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value></Value><Style><FontFamily>Arial</FontFamily><FontSize>7pt</FontSize><FontWeight>Normal</FontWeight><Color>Black</Color></Style></TextRun></TextRuns><Style><TextAlign>Left</TextAlign></Style></Paragraph></Paragraphs><Style><Border><Style>None</Style></Border><TopBorder><Color>Black</Color><Style>None</Style><Width>0.5pt</Width></TopBorder><LeftBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></LeftBorder><BottomBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></BottomBorder><RightBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></RightBorder><VerticalAlign>Middle</VerticalAlign><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight><PaddingTop>1pt</PaddingTop><PaddingBottom>1pt</PaddingBottom></Style></Textbox></CellContents></TablixCell><TablixCell><CellContents><Textbox Name="PF_Text66"><CanGrow>true</CanGrow><CanShrink>false</CanShrink><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value>=Fields!TimeType.Value</Value><Style><FontFamily>Arial</FontFamily><FontSize>6.5pt</FontSize><FontWeight>Normal</FontWeight><Color>Black</Color></Style></TextRun></TextRuns><Style><TextAlign>Center</TextAlign></Style></Paragraph></Paragraphs><Style><Border><Style>None</Style></Border><TopBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></TopBorder><LeftBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></LeftBorder><BottomBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></BottomBorder><RightBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></RightBorder><VerticalAlign>Middle</VerticalAlign><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight><PaddingTop>1pt</PaddingTop><PaddingBottom>1pt</PaddingBottom></Style></Textbox></CellContents></TablixCell><TablixCell><CellContents><Textbox Name="PF_Text67"><CanGrow>true</CanGrow><CanShrink>false</CanShrink><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value>=Sum(Fields!HoursDay1.Value)</Value><Style><FontFamily>Arial</FontFamily><FontSize>6.3pt</FontSize><FontWeight>Normal</FontWeight><Color>Black</Color><Format>0.00</Format></Style></TextRun></TextRuns><Style><TextAlign>Right</TextAlign></Style></Paragraph></Paragraphs><Style><Border><Style>None</Style></Border><TopBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></TopBorder><LeftBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></LeftBorder><BottomBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></BottomBorder><RightBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></RightBorder><VerticalAlign>Middle</VerticalAlign><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight><PaddingTop>1pt</PaddingTop><PaddingBottom>1pt</PaddingBottom></Style></Textbox></CellContents></TablixCell><TablixCell><CellContents><Textbox Name="PF_Text68"><CanGrow>true</CanGrow><CanShrink>false</CanShrink><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value>=Sum(Fields!HoursDay2.Value)</Value><Style><FontFamily>Arial</FontFamily><FontSize>6.3pt</FontSize><FontWeight>Normal</FontWeight><Color>Black</Color><Format>0.00</Format></Style></TextRun></TextRuns><Style><TextAlign>Right</TextAlign></Style></Paragraph></Paragraphs><Style><Border><Style>None</Style></Border><TopBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></TopBorder><LeftBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></LeftBorder><BottomBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></BottomBorder><RightBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></RightBorder><VerticalAlign>Middle</VerticalAlign><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight><PaddingTop>1pt</PaddingTop><PaddingBottom>1pt</PaddingBottom></Style></Textbox></CellContents></TablixCell><TablixCell><CellContents><Textbox Name="PF_Text69"><CanGrow>true</CanGrow><CanShrink>false</CanShrink><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value>=Sum(Fields!HoursDay3.Value)</Value><Style><FontFamily>Arial</FontFamily><FontSize>6.3pt</FontSize><FontWeight>Normal</FontWeight><Color>Black</Color><Format>0.00</Format></Style></TextRun></TextRuns><Style><TextAlign>Right</TextAlign></Style></Paragraph></Paragraphs><Style><Border><Style>None</Style></Border><TopBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></TopBorder><LeftBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></LeftBorder><BottomBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></BottomBorder><RightBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></RightBorder><VerticalAlign>Middle</VerticalAlign><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight><PaddingTop>1pt</PaddingTop><PaddingBottom>1pt</PaddingBottom></Style></Textbox></CellContents></TablixCell><TablixCell><CellContents><Textbox Name="PF_Text70"><CanGrow>true</CanGrow><CanShrink>false</CanShrink><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value>=Sum(Fields!HoursDay4.Value)</Value><Style><FontFamily>Arial</FontFamily><FontSize>6.3pt</FontSize><FontWeight>Normal</FontWeight><Color>Black</Color><Format>0.00</Format></Style></TextRun></TextRuns><Style><TextAlign>Right</TextAlign></Style></Paragraph></Paragraphs><Style><Border><Style>None</Style></Border><TopBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></TopBorder><LeftBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></LeftBorder><BottomBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></BottomBorder><RightBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></RightBorder><VerticalAlign>Middle</VerticalAlign><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight><PaddingTop>1pt</PaddingTop><PaddingBottom>1pt</PaddingBottom></Style></Textbox></CellContents></TablixCell><TablixCell><CellContents><Textbox Name="PF_Text71"><CanGrow>true</CanGrow><CanShrink>false</CanShrink><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value>=Sum(Fields!HoursDay5.Value)</Value><Style><FontFamily>Arial</FontFamily><FontSize>6.3pt</FontSize><FontWeight>Normal</FontWeight><Color>Black</Color><Format>0.00</Format></Style></TextRun></TextRuns><Style><TextAlign>Right</TextAlign></Style></Paragraph></Paragraphs><Style><Border><Style>None</Style></Border><TopBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></TopBorder><LeftBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></LeftBorder><BottomBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></BottomBorder><RightBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></RightBorder><VerticalAlign>Middle</VerticalAlign><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight><PaddingTop>1pt</PaddingTop><PaddingBottom>1pt</PaddingBottom></Style></Textbox></CellContents></TablixCell><TablixCell><CellContents><Textbox Name="PF_Text72"><CanGrow>true</CanGrow><CanShrink>false</CanShrink><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value>=Sum(Fields!HoursDay6.Value)</Value><Style><FontFamily>Arial</FontFamily><FontSize>6.3pt</FontSize><FontWeight>Normal</FontWeight><Color>Black</Color><Format>0.00</Format></Style></TextRun></TextRuns><Style><TextAlign>Right</TextAlign></Style></Paragraph></Paragraphs><Style><Border><Style>None</Style></Border><TopBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></TopBorder><LeftBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></LeftBorder><BottomBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></BottomBorder><RightBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></RightBorder><VerticalAlign>Middle</VerticalAlign><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight><PaddingTop>1pt</PaddingTop><PaddingBottom>1pt</PaddingBottom></Style></Textbox></CellContents></TablixCell><TablixCell><CellContents><Textbox Name="PF_Text73"><CanGrow>true</CanGrow><CanShrink>false</CanShrink><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value>=Sum(Fields!HoursDay7.Value)</Value><Style><FontFamily>Arial</FontFamily><FontSize>6.3pt</FontSize><FontWeight>Normal</FontWeight><Color>Black</Color><Format>0.00</Format></Style></TextRun></TextRuns><Style><TextAlign>Right</TextAlign></Style></Paragraph></Paragraphs><Style><Border><Style>None</Style></Border><TopBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></TopBorder><LeftBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></LeftBorder><BottomBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></BottomBorder><RightBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></RightBorder><VerticalAlign>Middle</VerticalAlign><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight><PaddingTop>1pt</PaddingTop><PaddingBottom>1pt</PaddingBottom></Style></Textbox></CellContents></TablixCell><TablixCell><CellContents><Textbox Name="PF_Text74"><CanGrow>true</CanGrow><CanShrink>false</CanShrink><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value>=Sum(Fields!TotalHours.Value)</Value><Style><FontFamily>Arial</FontFamily><FontSize>6.3pt</FontSize><FontWeight>Normal</FontWeight><Color>Black</Color><Format>0.00</Format></Style></TextRun></TextRuns><Style><TextAlign>Right</TextAlign></Style></Paragraph></Paragraphs><Style><Border><Style>None</Style></Border><TopBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></TopBorder><LeftBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></LeftBorder><BottomBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></BottomBorder><RightBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></RightBorder><VerticalAlign>Middle</VerticalAlign><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight><PaddingTop>1pt</PaddingTop><PaddingBottom>1pt</PaddingBottom></Style></Textbox></CellContents></TablixCell><TablixCell><CellContents><Textbox Name="PF_Text75"><CanGrow>true</CanGrow><CanShrink>false</CanShrink><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value>=Fields!PayRate.Value</Value><Style><FontFamily>Arial</FontFamily><FontSize>6.3pt</FontSize><FontWeight>Normal</FontWeight><Color>Black</Color><Format>0.00</Format></Style></TextRun></TextRuns><Style><TextAlign>Right</TextAlign></Style></Paragraph></Paragraphs><Style><Border><Style>None</Style></Border><TopBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></TopBorder><LeftBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></LeftBorder><BottomBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></BottomBorder><RightBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></RightBorder><VerticalAlign>Middle</VerticalAlign><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight><PaddingTop>1pt</PaddingTop><PaddingBottom>1pt</PaddingBottom></Style></Textbox></CellContents></TablixCell><TablixCell><CellContents><Textbox Name="PF_Text76"><CanGrow>true</CanGrow><CanShrink>false</CanShrink><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value></Value><Style><FontFamily>Arial</FontFamily><FontSize>7pt</FontSize><FontWeight>Normal</FontWeight><Color>Black</Color></Style></TextRun></TextRuns><Style><TextAlign>Left</TextAlign></Style></Paragraph></Paragraphs><Style><Border><Style>None</Style></Border><TopBorder><Color>Black</Color><Style>None</Style><Width>0.5pt</Width></TopBorder><LeftBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></LeftBorder><BottomBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></BottomBorder><RightBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></RightBorder><VerticalAlign>Middle</VerticalAlign><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight><PaddingTop>1pt</PaddingTop><PaddingBottom>1pt</PaddingBottom></Style></Textbox></CellContents></TablixCell><TablixCell><CellContents><Textbox Name="PF_Text77"><CanGrow>true</CanGrow><CanShrink>false</CanShrink><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value></Value><Style><FontFamily>Arial</FontFamily><FontSize>7pt</FontSize><FontWeight>Normal</FontWeight><Color>Black</Color></Style></TextRun></TextRuns><Style><TextAlign>Left</TextAlign></Style></Paragraph></Paragraphs><Style><Border><Style>None</Style></Border><TopBorder><Color>Black</Color><Style>None</Style><Width>0.5pt</Width></TopBorder><LeftBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></LeftBorder><BottomBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></BottomBorder><RightBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></RightBorder><VerticalAlign>Middle</VerticalAlign><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight><PaddingTop>1pt</PaddingTop><PaddingBottom>1pt</PaddingBottom></Style></Textbox></CellContents></TablixCell><TablixCell><CellContents><Textbox Name="PF_Text78"><CanGrow>true</CanGrow><CanShrink>false</CanShrink><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value></Value><Style><FontFamily>Arial</FontFamily><FontSize>7pt</FontSize><FontWeight>Normal</FontWeight><Color>Black</Color></Style></TextRun></TextRuns><Style><TextAlign>Left</TextAlign></Style></Paragraph></Paragraphs><Style><Border><Style>None</Style></Border><TopBorder><Color>Black</Color><Style>None</Style><Width>0.5pt</Width></TopBorder><LeftBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></LeftBorder><BottomBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></BottomBorder><RightBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></RightBorder><VerticalAlign>Middle</VerticalAlign><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight><PaddingTop>1pt</PaddingTop><PaddingBottom>1pt</PaddingBottom></Style></Textbox></CellContents></TablixCell><TablixCell><CellContents><Textbox Name="PF_Text79"><CanGrow>true</CanGrow><CanShrink>false</CanShrink><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value></Value><Style><FontFamily>Arial</FontFamily><FontSize>7pt</FontSize><FontWeight>Normal</FontWeight><Color>Black</Color></Style></TextRun></TextRuns><Style><TextAlign>Left</TextAlign></Style></Paragraph></Paragraphs><Style><Border><Style>None</Style></Border><TopBorder><Color>Black</Color><Style>None</Style><Width>0.5pt</Width></TopBorder><LeftBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></LeftBorder><BottomBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></BottomBorder><RightBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></RightBorder><VerticalAlign>Middle</VerticalAlign><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight><PaddingTop>1pt</PaddingTop><PaddingBottom>1pt</PaddingBottom></Style></Textbox></CellContents></TablixCell><TablixCell><CellContents><Textbox Name="PF_Text80"><CanGrow>true</CanGrow><CanShrink>false</CanShrink><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value></Value><Style><FontFamily>Arial</FontFamily><FontSize>7pt</FontSize><FontWeight>Normal</FontWeight><Color>Black</Color></Style></TextRun></TextRuns><Style><TextAlign>Left</TextAlign></Style></Paragraph></Paragraphs><Style><Border><Style>None</Style></Border><TopBorder><Color>Black</Color><Style>None</Style><Width>0.5pt</Width></TopBorder><LeftBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></LeftBorder><BottomBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></BottomBorder><RightBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></RightBorder><VerticalAlign>Middle</VerticalAlign><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight><PaddingTop>1pt</PaddingTop><PaddingBottom>1pt</PaddingBottom></Style></Textbox></CellContents></TablixCell><TablixCell><CellContents><Textbox Name="PF_Text81"><CanGrow>true</CanGrow><CanShrink>false</CanShrink><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value></Value><Style><FontFamily>Arial</FontFamily><FontSize>7pt</FontSize><FontWeight>Normal</FontWeight><Color>Black</Color></Style></TextRun></TextRuns><Style><TextAlign>Left</TextAlign></Style></Paragraph></Paragraphs><Style><Border><Style>None</Style></Border><TopBorder><Color>Black</Color><Style>None</Style><Width>0.5pt</Width></TopBorder><LeftBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></LeftBorder><BottomBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></BottomBorder><RightBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></RightBorder><VerticalAlign>Middle</VerticalAlign><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight><PaddingTop>1pt</PaddingTop><PaddingBottom>1pt</PaddingBottom></Style></Textbox></CellContents></TablixCell><TablixCell><CellContents><Textbox Name="PF_Text82"><CanGrow>true</CanGrow><CanShrink>false</CanShrink><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value></Value><Style><FontFamily>Arial</FontFamily><FontSize>7pt</FontSize><FontWeight>Normal</FontWeight><Color>Black</Color></Style></TextRun></TextRuns><Style><TextAlign>Left</TextAlign></Style></Paragraph></Paragraphs><Style><Border><Style>None</Style></Border><TopBorder><Color>Black</Color><Style>None</Style><Width>0.5pt</Width></TopBorder><LeftBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></LeftBorder><BottomBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></BottomBorder><RightBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></RightBorder><VerticalAlign>Middle</VerticalAlign><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight><PaddingTop>1pt</PaddingTop><PaddingBottom>1pt</PaddingBottom></Style></Textbox></CellContents></TablixCell><TablixCell><CellContents><Textbox Name="PF_Text83"><CanGrow>true</CanGrow><CanShrink>false</CanShrink><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value></Value><Style><FontFamily>Arial</FontFamily><FontSize>7pt</FontSize><FontWeight>Normal</FontWeight><Color>Black</Color></Style></TextRun></TextRuns><Style><TextAlign>Left</TextAlign></Style></Paragraph></Paragraphs><Style><Border><Style>None</Style></Border><TopBorder><Color>Black</Color><Style>None</Style><Width>0.5pt</Width></TopBorder><LeftBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></LeftBorder><BottomBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></BottomBorder><RightBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></RightBorder><VerticalAlign>Middle</VerticalAlign><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight><PaddingTop>1pt</PaddingTop><PaddingBottom>1pt</PaddingBottom></Style></Textbox></CellContents></TablixCell><TablixCell><CellContents><Textbox Name="PF_Text84"><CanGrow>true</CanGrow><CanShrink>false</CanShrink><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value></Value><Style><FontFamily>Arial</FontFamily><FontSize>7pt</FontSize><FontWeight>Normal</FontWeight><Color>Black</Color></Style></TextRun></TextRuns><Style><TextAlign>Left</TextAlign></Style></Paragraph></Paragraphs><Style><Border><Style>None</Style></Border><TopBorder><Color>Black</Color><Style>None</Style><Width>0.5pt</Width></TopBorder><LeftBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></LeftBorder><BottomBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></BottomBorder><RightBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></RightBorder><VerticalAlign>Middle</VerticalAlign><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight><PaddingTop>1pt</PaddingTop><PaddingBottom>1pt</PaddingBottom></Style></Textbox></CellContents></TablixCell><TablixCell><CellContents><Textbox Name="PF_Text85"><CanGrow>true</CanGrow><CanShrink>false</CanShrink><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value></Value><Style><FontFamily>Arial</FontFamily><FontSize>7pt</FontSize><FontWeight>Normal</FontWeight><Color>Black</Color></Style></TextRun></TextRuns><Style><TextAlign>Left</TextAlign></Style></Paragraph></Paragraphs><Style><Border><Style>None</Style></Border><TopBorder><Color>Black</Color><Style>None</Style><Width>0.5pt</Width></TopBorder><LeftBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></LeftBorder><BottomBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></BottomBorder><RightBorder><Color>Black</Color><Style>Solid</Style><Width>0.5pt</Width></RightBorder><VerticalAlign>Middle</VerticalAlign><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight><PaddingTop>1pt</PaddingTop><PaddingBottom>1pt</PaddingBottom></Style></Textbox></CellContents></TablixCell></TablixCells></TablixRow></TablixRows></TablixBody><TablixColumnHierarchy><TablixMembers><TablixMember/><TablixMember/><TablixMember/><TablixMember/><TablixMember/><TablixMember/><TablixMember/><TablixMember/><TablixMember/><TablixMember/><TablixMember/><TablixMember/><TablixMember/><TablixMember/><TablixMember/><TablixMember/><TablixMember/><TablixMember/><TablixMember/><TablixMember/><TablixMember/><TablixMember/></TablixMembers></TablixColumnHierarchy><TablixRowHierarchy><TablixMembers><TablixMember><KeepWithGroup>After</KeepWithGroup><KeepTogether>true</KeepTogether></TablixMember><TablixMember><KeepWithGroup>After</KeepWithGroup><KeepTogether>true</KeepTogether></TablixMember><TablixMember><Group Name="PayrollGroup"><GroupExpressions><GroupExpression>=Fields!Payroll_ID.Value</GroupExpression></GroupExpressions><PageBreak><BreakLocation>Between</BreakLocation></PageBreak></Group><SortExpressions><SortExpression><Value>=Fields!StartDate.Value</Value></SortExpression><SortExpression><Value>=Fields!EndDate.Value</Value></SortExpression><SortExpression><Value>=Fields!Payroll_ID.Value</Value></SortExpression></SortExpressions><TablixMembers><TablixMember><Group Name="RootProjectGroup"><GroupExpressions><GroupExpression>=Fields!RootProject_ID.Value</GroupExpression></GroupExpressions><PageBreak><BreakLocation>Between</BreakLocation></PageBreak></Group><SortExpressions><SortExpression><Value>=Fields!RootProjectID.Value</Value></SortExpression></SortExpressions><TablixMembers><TablixMember><KeepWithGroup>After</KeepWithGroup><RepeatOnNewPage>true</RepeatOnNewPage><KeepTogether>true</KeepTogether></TablixMember><TablixMember><KeepWithGroup>After</KeepWithGroup><RepeatOnNewPage>true</RepeatOnNewPage><KeepTogether>true</KeepTogether></TablixMember><TablixMember><KeepWithGroup>After</KeepWithGroup><RepeatOnNewPage>true</RepeatOnNewPage><KeepTogether>true</KeepTogether></TablixMember><TablixMember><KeepWithGroup>After</KeepWithGroup><RepeatOnNewPage>true</RepeatOnNewPage><KeepTogether>true</KeepTogether></TablixMember><TablixMember><Group Name="EmployeeGroup"><GroupExpressions><GroupExpression>=Fields!Employee_ID.Value</GroupExpression><GroupExpression>=Fields!GPEmpCompensation_ID.Value</GroupExpression></GroupExpressions></Group><SortExpressions><SortExpression><Value>=Fields!EmpLName.Value</Value></SortExpression><SortExpression><Value>=Fields!EmpFName.Value</Value></SortExpression><SortExpression><Value>=Fields!EmployeeID.Value</Value></SortExpression></SortExpressions><TablixMembers><TablixMember><Group Name="ClassificationGroup"><GroupExpressions><GroupExpression>=Fields!Classification.Value</GroupExpression></GroupExpressions></Group><SortExpressions><SortExpression><Value>=Fields!Classification.Value</Value></SortExpression></SortExpressions><TablixMembers><TablixMember><Group Name="RateGroup"><GroupExpressions><GroupExpression>=Fields!PayRate.Value</GroupExpression></GroupExpressions></Group><SortExpressions><SortExpression><Value>=Fields!PayRate.Value</Value></SortExpression></SortExpressions><TablixMembers><TablixMember><KeepWithGroup>After</KeepWithGroup><KeepTogether>true</KeepTogether></TablixMember><TablixMember><Group Name="TimeTypeGroup"><GroupExpressions><GroupExpression>=Fields!TimeType.Value</GroupExpression></GroupExpressions></Group><SortExpressions><SortExpression><Value>=Fields!TimeTypeSort.Value</Value></SortExpression></SortExpressions><KeepTogether>true</KeepTogether></TablixMember></TablixMembers><KeepTogether>true</KeepTogether></TablixMember></TablixMembers><KeepTogether>false</KeepTogether></TablixMember></TablixMembers><KeepTogether>false</KeepTogether></TablixMember></TablixMembers><KeepTogether>false</KeepTogether></TablixMember></TablixMembers><KeepTogether>false</KeepTogether></TablixMember></TablixMembers></TablixRowHierarchy><DataSetName>BQE_DS_EmployeeTimeCardSummary</DataSetName><NoRowsMessage>No weekly payrolls with qualifying PW time entries were found.</NoRowsMessage><Top>0in</Top><Left>0in</Left><Height>3.19in</Height><Width>10.50000in</Width><KeepTogether>false</KeepTogether><Style/></Tablix></ReportItems><Height>3.19in</Height><Style/></Body>
+      <Width>10.50000in</Width>
+      <Page>
+        <PageHeight>8.5in</PageHeight><PageWidth>11in</PageWidth><LeftMargin>0.25in</LeftMargin><RightMargin>0.25in</RightMargin><TopMargin>0.25in</TopMargin><BottomMargin>0.25in</BottomMargin><Style/></Page>
+    </ReportSection>
+  </ReportSections>
+  <ReportParameters>
+    <ReportParameter Name="pConnectionString">
+      <DataType>String</DataType>
+      <DefaultValue>
+        <Values>
+          <Value>="Data Source=YAHYAQ-PC\SQLSERVER2012;Initial Catalog=GalaxySample"</Value>
+        </Values>
+      </DefaultValue>
+      <Prompt>pConnectionString</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pCompanyName">
+      <DataType>String</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>="Company"</Value>
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>pCompanyName</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pReportName">
+      <DataType>String</DataType>
+      <DefaultValue>
+        <Values>
+          <Value>="EMPLOYEE TIME CARD SUMMARY"</Value>
+        </Values>
+      </DefaultValue>
+      <Prompt>pReportName</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pWhereClause">
+      <DataType>String</DataType>
+      <DefaultValue>
+        <Values>
+          <Value>=" AND 1=1"</Value>
+        </Values>
+      </DefaultValue>
+      <Prompt>pWhereClause</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pGroupBy">
+      <DataType>String</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>="Weekly"</Value>
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>pGroupBy</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pRegionalCulture">
+      <DataType>String</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>="en-US"</Value>
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>pRegionalCulture</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pWhereParent">
+      <DataType>String</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>=""</Value>
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>pWhereParent</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pCompanyCulture">
+      <DataType>String</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>="en-US"</Value>
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>pCompanyCulture</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pProjectControl">
+      <DataType>String</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>=" "</Value>
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>pProjectControl</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pActivityControl">
+      <DataType>String</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>=""</Value>
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>pActivityControl</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pMemorizedReportID">
+      <DataType>String</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>=""</Value>
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>pMemorizedReportID</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pActivityGroup">
+      <DataType>String</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>=""</Value>
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>pActivityGroup</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pProjectGroup">
+      <DataType>String</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>=""</Value>
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>pProjectGroup</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pEmployeeGroup">
+      <DataType>String</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>=""</Value>
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>pEmployeeGroup</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pTimeOffset">
+      <DataType>Float</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>-420</Value>
+        </Values>
+      </DefaultValue>
+      <Prompt>pTimeOffset</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pProjectCF">
+      <DataType>String</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>=""</Value>
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>pProjectCF</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pEmployeeCF">
+      <DataType>String</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>=""</Value>
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>pEmployeeCF</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pVendorCF">
+      <DataType>String</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>=""</Value>
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>pVendorCF</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pActivityCF">
+      <DataType>String</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>=""</Value>
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>pActivityCF</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pTimeEntryCF">
+      <DataType>String</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>=""</Value>
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>pTimeEntryCF</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pMemorizedReportName">
+      <DataType>String</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>=""</Value>
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>pMemorizedReportName</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pHideCopyright">
+      <DataType>Boolean</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>=False</Value>
+        </Values>
+      </DefaultValue>
+      <Prompt>pHideCopyright</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="peSign">
+      <DataType>Boolean</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>=False</Value>
+        </Values>
+      </DefaultValue>
+      <Prompt>peSign</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pVendorGroup">
+      <DataType>String</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>=""</Value>
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>pVendorGroup</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="DateFrom">
+      <DataType>DateTime</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>=CDate("2023-05-21")</Value>
+        </Values>
+      </DefaultValue>
+      <Prompt>DateFrom</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="DateTo">
+      <DataType>DateTime</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>=CDate("2023-05-27")</Value>
+        </Values>
+      </DefaultValue>
+      <Prompt>DateTo</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pL1WhereClause">
+      <DataType>String</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>=""</Value>
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>pL1WhereClause</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+  </ReportParameters>
+  <ReportParametersLayout>
+    <GridLayoutDefinition>
+      <NumberOfColumns>8</NumberOfColumns>
+      <NumberOfRows>4</NumberOfRows>
+      <CellDefinitions>
+        <CellDefinition>
+          <ColumnIndex>0</ColumnIndex>
+          <RowIndex>0</RowIndex>
+          <ParameterName>pConnectionString</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>1</ColumnIndex>
+          <RowIndex>0</RowIndex>
+          <ParameterName>pCompanyName</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>2</ColumnIndex>
+          <RowIndex>0</RowIndex>
+          <ParameterName>pReportName</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>3</ColumnIndex>
+          <RowIndex>0</RowIndex>
+          <ParameterName>pWhereClause</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>4</ColumnIndex>
+          <RowIndex>0</RowIndex>
+          <ParameterName>pGroupBy</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>5</ColumnIndex>
+          <RowIndex>0</RowIndex>
+          <ParameterName>pRegionalCulture</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>6</ColumnIndex>
+          <RowIndex>0</RowIndex>
+          <ParameterName>pWhereParent</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>7</ColumnIndex>
+          <RowIndex>0</RowIndex>
+          <ParameterName>pCompanyCulture</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>0</ColumnIndex>
+          <RowIndex>1</RowIndex>
+          <ParameterName>pProjectControl</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>1</ColumnIndex>
+          <RowIndex>1</RowIndex>
+          <ParameterName>pActivityControl</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>3</ColumnIndex>
+          <RowIndex>1</RowIndex>
+          <ParameterName>pMemorizedReportID</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>4</ColumnIndex>
+          <RowIndex>1</RowIndex>
+          <ParameterName>pActivityGroup</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>5</ColumnIndex>
+          <RowIndex>1</RowIndex>
+          <ParameterName>pProjectGroup</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>6</ColumnIndex>
+          <RowIndex>1</RowIndex>
+          <ParameterName>pEmployeeGroup</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>7</ColumnIndex>
+          <RowIndex>1</RowIndex>
+          <ParameterName>pTimeOffset</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>0</ColumnIndex>
+          <RowIndex>2</RowIndex>
+          <ParameterName>pProjectCF</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>1</ColumnIndex>
+          <RowIndex>2</RowIndex>
+          <ParameterName>pEmployeeCF</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>2</ColumnIndex>
+          <RowIndex>2</RowIndex>
+          <ParameterName>pVendorCF</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>3</ColumnIndex>
+          <RowIndex>2</RowIndex>
+          <ParameterName>pActivityCF</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>4</ColumnIndex>
+          <RowIndex>2</RowIndex>
+          <ParameterName>pTimeEntryCF</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>5</ColumnIndex>
+          <RowIndex>2</RowIndex>
+          <ParameterName>pMemorizedReportName</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>6</ColumnIndex>
+          <RowIndex>2</RowIndex>
+          <ParameterName>pHideCopyright</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>7</ColumnIndex>
+          <RowIndex>2</RowIndex>
+          <ParameterName>peSign</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>0</ColumnIndex>
+          <RowIndex>3</RowIndex>
+          <ParameterName>pVendorGroup</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>1</ColumnIndex>
+          <RowIndex>3</RowIndex>
+          <ParameterName>DateFrom</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>2</ColumnIndex>
+          <RowIndex>3</RowIndex>
+          <ParameterName>DateTo</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>3</ColumnIndex>
+          <RowIndex>3</RowIndex>
+          <ParameterName>pL1WhereClause</ParameterName>
+        </CellDefinition>
+      </CellDefinitions>
+    </GridLayoutDefinition>
+  </ReportParametersLayout>
+  <Code>
+Function Divide(Numerator as Double, Denominator as Double)
+  
+If Denominator &lt;= 0 OR Numerator &lt;= 0 Then
+  
+Return 0
+  
+Else
+  
+Return Numerator/Denominator
+  
+End If
+  
+End Function
+
+
+Public Function WorkerAddress(ByVal line1 As String, ByVal line2 As String, ByVal city As String, ByVal state As String, ByVal zip As String) As String
+    Dim parts As New System.Collections.Generic.List(Of String)()
+    If Not String.IsNullOrEmpty(line1) Then parts.Add(line1.Trim())
+    If Not String.IsNullOrEmpty(line2) Then parts.Add(line2.Trim())
+    Dim locality As String = If(city, "").Trim()
+    If Not String.IsNullOrEmpty(state) Then
+        If locality.Length &gt; 0 Then locality &amp;= ", "
+        locality &amp;= state.Trim()
+    End If
+    If Not String.IsNullOrEmpty(zip) Then
+        If locality.Length &gt; 0 Then locality &amp;= " "
+        locality &amp;= zip.Trim()
+    End If
+    If locality.Length &gt; 0 Then parts.Add(locality)
+    Return String.Join(vbCrLf, parts.ToArray())
+End Function
+</Code>
+  <Language>en-US</Language>
+  <Variables>
+    <Variable Name="lblEmployee">
+      <Value>=Lookup("9Caption", Fields!EntityType.Value.ToString + Fields!cFieldName.Value, Fields!cFieldCaption.Value, "BQE_DS_CustomLabels")</Value>
+    </Variable>
+    <Variable Name="lblSick">
+      <Value>=Lookup("7Sick", Fields!EntityType.Value.ToString + Fields!cFieldName.Value, Fields!cFieldCaption.Value, "BQE_DS_CustomLabels")</Value>
+    </Variable>
+    <Variable Name="lblVac">
+      <Value>=Lookup("7Vacation", Fields!EntityType.Value.ToString + Fields!cFieldName.Value, Fields!cFieldCaption.Value, "BQE_DS_CustomLabels")</Value>
+    </Variable>
+    <Variable Name="lblHol">
+      <Value>=Lookup("7Holiday", Fields!EntityType.Value.ToString + Fields!cFieldName.Value, Fields!cFieldCaption.Value, "BQE_DS_CustomLabels")</Value>
+    </Variable>
+  </Variables>
+  <ConsumeContainerWhitespace>true</ConsumeContainerWhitespace>
+  <rd:ReportUnitType>Inch</rd:ReportUnitType>
+  <rd:ReportID>75ef0b16-29c1-48d6-8073-5521a2d84755</rd:ReportID>
+</Report>

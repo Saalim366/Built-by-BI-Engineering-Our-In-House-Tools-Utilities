@@ -1,0 +1,1815 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Report xmlns="http://schemas.microsoft.com/sqlserver/reporting/2016/01/reportdefinition" xmlns:rd="http://schemas.microsoft.com/SQLServer/reporting/reportdesigner">
+  <AutoRefresh>0</AutoRefresh>
+  <DataSources>
+    <DataSource Name="BQE_GlobalDataSource">
+      <ConnectionProperties>
+        <DataProvider>SQL</DataProvider>
+        <ConnectString>=Parameters!pConnectionString.Value</ConnectString>
+      </ConnectionProperties>
+      <rd:SecurityType>None</rd:SecurityType>
+      <rd:DataSourceID>04e4af47-843a-4855-bcf6-7290429dddcb</rd:DataSourceID>
+    </DataSource>
+  </DataSources>
+  <DataSets>
+    <DataSet Name="BQE_DS_Company">
+      <Query>
+        <DataSourceName>BQE_GlobalDataSource</DataSourceName>
+        <CommandText>SELECT CoName ,( CASE WHEN CoAddress  IS NULL  THEN '' ELSE CoAddress END  + ' '+   CASE WHEN CoAddress2  IS NULL  THEN '' ELSE CoAddress2 END ) As Address ,
+( CASE WHEN CoCity IS NOT NULL THEN CoCity + ', ' ELSE '' END  + CASE WHEN CoState IS NOT NULL THEN CoState  + ' ' ELSE '' END + CASE WHEN Cozip IS NOT NULL THEN CoZip  ELSE '' END) AS StateZip,
+
+CoEmail,
+CoURL,CoFax,CoPhone,CompanyLogo,CoTaxID
+
+From Company</CommandText>
+      </Query>
+      <Fields>
+        <Field Name="Address">
+          <DataField>Address</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="StateZip">
+          <DataField>StateZip</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="CoName">
+          <DataField>CoName</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="CoPhone">
+          <DataField>CoPhone</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="CoFax">
+          <DataField>CoFax</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="CoEmail">
+          <DataField>CoEmail</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="CoURL">
+          <DataField>CoURL</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="CompanyLogo">
+          <DataField>CompanyLogo</DataField>
+          <rd:TypeName>System.Byte[]</rd:TypeName>
+        </Field>
+        <Field Name="CoTaxID">
+          <DataField>CoTaxID</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+      </Fields>
+    </DataSet>
+    <DataSet Name="BQE_DS_PhasedInv">
+      <Query>
+        <DataSourceName>BQE_GlobalDataSource</DataSourceName>
+        <QueryParameters>
+          <QueryParameter Name="@pInvoiceNumber">
+            <Value>=Parameters!pInvoiceNumber.Value</Value>
+          </QueryParameter>
+          <QueryParameter Name="@pProjectID">
+            <Value>=Parameters!pProjectID.Value</Value>
+          </QueryParameter>
+        </QueryParameters>
+        <CommandText>
+SELECT Project.PhaseOrder, 
+       Project.Projectcontype, 
+(
+    SELECT ISNULL(SUM(PaymentDetail.AmountPaid), 0) AS PTD
+    FROM InvoiceDetail ID
+         LEFT JOIN PaymentDetail ON ID.InvoiceDetail_ID = PaymentDetail.InvoiceDetail_ID
+         LEFT JOIN Payment ON Payment.Payment_ID = PaymentDetail.Payment_ID
+         INNER JOIN Invoice I ON I.Invoice_ID = ID.Invoice_ID
+         INNER JOIN Project P ON P.Project_ID = ID.Project_ID
+    WHERE CASE
+              WHEN I.InvoiceDate = Invoice.InvoiceDate
+              THEN I.CreatedOn
+              ELSE I.InvoiceDate
+          END &lt; CASE
+                    WHEN I.InvoiceDate = Invoice.InvoiceDate
+                    THEN Invoice.CreatedOn
+                    ELSE Invoice.InvoiceDate
+                END
+          AND (p.project_id) = (Project.Project_id)
+          AND PayDate &lt;= Invoice.InvoiceDate
+          AND InvoiceType &lt;&gt; 39
+          AND CASE
+                  WHEN Invoice.InvoiceNumber = I.InvoiceNumber
+                       AND I.IsDraft = 1
+                  THEN 1
+                  ELSE IsDraft
+              END &lt;&gt; CASE
+                         WHEN Invoice.InvoiceNumber = I.InvoiceNumber
+                              AND I.IsDraft = 1
+                         THEN 0
+                         ELSE 1
+                     END
+    GROUP BY(p.project_id)
+) AS PTD, 
+       Invoice.CurrentCulture, 
+       Invoice.InvoiceNumber, 
+       Project.ProjectID, 
+       Project.ProjectPhase, 
+       Project.ProjectName, 
+       Project.ProjectConType, 
+       Project.DisplayProject, 
+       Project.PhasePercent, 
+       Project.PercentComplete, 
+       Project.PhaseDescription, 
+       Project.ProjectPONum, 
+       Project.SortSequence, 
+       Project.ProjectType, 
+       Project.PhaseDescription AS PhaseType, 
+       t50.ParentProject_ID, 
+       t50.ParentProjectID, 
+       t50.ParentProjectName, 
+       t50.DisplayParentProject, 
+       t50.ImmediateParentID, 
+       t50.ImmediateParentName, 
+       t50.ImmediateDisplayProject, 
+       t50.ImmediateParentDesc, 
+(
+    SELECT ROUND(((SUM(ISNULL(idet.ServiceAmt, 0)) + SUM(ISNULL(idet.ServiceTaxAmt, 0)) + SUM(ISNULL(idet.ExpAmt, 0)) + SUM(ISNULL(idet.ExpTaxAmt, 0)))) - ((SUM(ISNULL(idet.ExtraAmount, 0)) + SUM(ISNULL(idet.ExtraExpAmount, 0)) + SUM(ISNULL(idet.ExtrataxAmount, 0)) + SUM(ISNULL(idet.ExtraExpTaxAmount, 0)))), 2) AS BTD
+    FROM InvoiceDetail AS idet
+         INNER JOIN Invoice inv ON inv.Invoice_ID = idet.Invoice_ID
+    WHERE inv.CreatedOn &lt;= Invoice.CreatedOn
+          AND idet.Project_ID = Project.Project_ID
+          AND ISNULL(inv.InvoiceType, 0) &lt;&gt; 39
+) AS BTD, 
+(
+    SELECT ROUND(((SUM(ISNULL(idet.ServiceAmt, 0)) + SUM(ISNULL(idet.ServiceTaxAmt, 0)) + SUM(ISNULL(idet.ExpAmt, 0)) + SUM(ISNULL(idet.ExpTaxAmt, 0)))), 2) AS PBTD
+    FROM InvoiceDetail AS idet
+         INNER JOIN Invoice inv ON inv.Invoice_ID = idet.Invoice_ID
+    WHERE inv.CreatedOn &lt; Invoice.CreatedOn
+          AND idet.Project_ID = Project.Project_ID
+          AND ISNULL(inv.InvoiceType, 0) &lt;&gt; 39
+) AS PBTD, 
+(
+    SELECT ROUND(ISNULL(idet.ServiceAmt, 0) + ISNULL(idet.ServiceTaxAmt, 0), 2) AS CurrentServ
+    FROM InvoiceDetail AS idet
+         INNER JOIN Invoice inv ON inv.Invoice_ID = idet.Invoice_ID
+    WHERE inv.InvoiceNumber = Invoice.InvoiceNumber
+          AND idet.Project_ID = Project.Project_ID
+          AND ISNULL(inv.InvoiceType, 0) &lt;&gt; 39
+) AS CurrentBilledServ, 
+(
+    SELECT ROUND(ISNULL(idet.ExpTaxAmt, 0) + ISNULL(idet.ExpAmt, 0) - ISNULL(idet.ExtraExpAmount, 0) - ISNULL(idet.ExtraExpTaxAmount, 0), 2) AS CurrentExp
+    FROM InvoiceDetail AS idet
+         INNER JOIN Invoice inv ON inv.Invoice_ID = idet.Invoice_ID
+    WHERE inv.InvoiceNumber = Invoice.InvoiceNumber
+          AND idet.Project_ID = Project.Project_ID
+          AND ISNULL(inv.InvoiceType, 0) &lt;&gt; 39
+) AS CurrentBilledExp, 
+(
+    SELECT ROUND(ISNULL(idet.ServiceAmt, 0) + ISNULL(idet.ServiceTaxAmt, 0) - ISNULL(idet.ExtraAmount, 0) - ISNULL(idet.ExtraTaxAmount, 0) + ISNULL(idet.ExpAmt, 0) + ISNULL(idet.ExpTaxAmt, 0) - ISNULL(idet.ExtraExpAmount, 0) - ISNULL(idet.ExtraExpTaxAmount, 0), 2) AS CurrentSerExp
+    FROM InvoiceDetail AS idet
+         INNER JOIN Invoice inv ON inv.Invoice_ID = idet.Invoice_ID
+    WHERE inv.InvoiceNumber = Invoice.InvoiceNumber
+          AND idet.Project_ID = Project.Project_ID
+          AND ISNULL(inv.InvoiceType, 0) &lt;&gt; 39
+) AS CurrentBilledSerExp, 
+(
+    SELECT ISNULL(idet.ProjectConAmt, 0) AS InvProjConAmt
+    FROM InvoiceDetail AS idet
+         INNER JOIN Invoice inv ON inv.Invoice_ID = idet.Invoice_ID
+    WHERE inv.InvoiceNumber = Invoice.InvoiceNumber
+          AND idet.Project_ID = Project.Project_ID
+          AND ISNULL(inv.InvoiceType, 0) &lt;&gt; 39
+) AS InvProjConAmt, 
+       ISNULL(
+(
+    SELECT CASE
+               WHEN ISNULL(idet.ProjectConAmt, 0) = 0
+               THEN project.ProjectConAmt
+               ELSE ISNULL(idet.ProjectConAmt, 0)
+           END AS ProjectConAmt2
+    FROM InvoiceDetail AS idet
+         INNER JOIN Invoice inv ON inv.Invoice_ID = idet.Invoice_ID
+    WHERE inv.InvoiceNumber = @pInvoiceNumber
+          AND idet.Project_ID = Project.Project_ID
+          AND ISNULL(inv.InvoiceType, 0) &lt;&gt; 39
+), Project.ProjectConAmt) AS ProjectConAmt
+FROM Project
+     LEFT JOIN InvoiceDetail ON Project.Project_ID = InvoiceDetail.Project_ID
+     LEFT JOIN Invoice ON InvoiceDetail.Invoice_ID = Invoice.Invoice_ID
+     LEFT JOIN
+(
+    SELECT CASE
+               WHEN p.ParentProject_ID IS NOT NULL
+                    AND Project_1.ParentProject_ID IS NOT NULL
+                    AND Project_2.ParentProject_ID IS NOT NULL
+               THEN Project_3.Project_ID
+               ELSE CASE
+                        WHEN p.ParentProject_ID IS NOT NULL
+                             AND Project_1.ParentProject_ID IS NOT NULL
+                        THEN Project_2.Project_ID
+                        ELSE CASE
+                                 WHEN p.ParentProject_ID IS NOT NULL
+                                 THEN Project_1.Project_ID
+                                 ELSE p.Project_ID
+                             END
+                    END
+           END AS ParentProject_ID,
+           CASE
+               WHEN p.ParentProject_ID IS NOT NULL
+                    AND Project_1.ParentProject_ID IS NOT NULL
+                    AND Project_2.ParentProject_ID IS NOT NULL
+               THEN Project_3.ProjectID
+               ELSE CASE
+                        WHEN p.ParentProject_ID IS NOT NULL
+                             AND Project_1.ParentProject_ID IS NOT NULL
+                        THEN Project_2.ProjectID
+                        ELSE CASE
+                                 WHEN p.ParentProject_ID IS NOT NULL
+                                 THEN Project_1.ProjectID
+                                 ELSE p.ProjectID
+                             END
+                    END
+           END AS ParentProjectID,
+           CASE
+               WHEN p.ParentProject_ID IS NOT NULL
+                    AND Project_1.ParentProject_ID IS NOT NULL
+                    AND Project_2.ParentProject_ID IS NOT NULL
+               THEN Project_3.ProjectName
+               ELSE CASE
+                        WHEN p.ParentProject_ID IS NOT NULL
+                             AND Project_1.ParentProject_ID IS NOT NULL
+                        THEN Project_2.ProjectName
+                        ELSE CASE
+                                 WHEN p.ParentProject_ID IS NOT NULL
+                                 THEN Project_1.ProjectName
+                                 ELSE p.ProjectName
+                             END
+                    END
+           END AS ParentProjectName,
+           CASE
+               WHEN p.ParentProject_ID IS NOT NULL
+                    AND Project_1.ParentProject_ID IS NOT NULL
+                    AND Project_2.ParentProject_ID IS NOT NULL
+               THEN Project_3.DisplayProject
+               ELSE CASE
+                        WHEN p.ParentProject_ID IS NOT NULL
+                             AND Project_1.ParentProject_ID IS NOT NULL
+                        THEN Project_2.DisplayProject
+                        ELSE CASE
+                                 WHEN p.ParentProject_ID IS NOT NULL
+                                 THEN Project_1.DisplayProject
+                                 ELSE p.DisplayProject
+                             END
+                    END
+           END AS DisplayParentProject,
+           CASE
+               WHEN P.ParentProject_ID IS NOT NULL
+               THEN Project_1.ProjectID
+               ELSE P.ProjectID
+           END AS ImmediateParentID,
+           CASE
+               WHEN P.ParentProject_ID IS NOT NULL
+               THEN Project_1.ProjectName
+               ELSE P.ProjectName
+           END AS ImmediateParentName,
+           CASE
+               WHEN P.ParentProject_ID IS NOT NULL
+               THEN Project_1.DisplayProject
+               ELSE P.DisplayProject
+           END AS ImmediateDisplayProject,
+           CASE
+               WHEN P.ParentProject_ID IS NOT NULL
+               THEN Project_1.PhaseDescription
+               ELSE P.PhaseDescription
+           END AS ImmediateParentDesc, 
+           p.Project_ID
+    FROM Project p
+         LEFT OUTER JOIN Project Project_1 ON p.ParentProject_ID = Project_1.Project_ID
+         LEFT OUTER JOIN Project Project_2 ON Project_1.ParentProject_ID = Project_2.Project_ID
+         LEFT OUTER JOIN Project Project_3 ON Project_2.ParentProject_ID = Project_3.Project_ID
+) t50 ON t50.Project_ID = Project.Project_ID
+WHERE ProjectID = @pProjectID
+AND ProjectContype NOT In (1,5)
+      AND Invoice.InvoiceNumber = @pInvoiceNumber
+      AND ProjectType &lt;&gt; 1;</CommandText>
+        <Timeout>9</Timeout>
+      </Query>
+      <Fields>
+        <Field Name="InvoiceNumber">
+          <DataField>InvoiceNumber</DataField>
+          <rd:UserDefined>true</rd:UserDefined>
+        </Field>
+        <Field Name="PhaseOrder">
+          <DataField>PhaseOrder</DataField>
+          <rd:TypeName>System.Int16</rd:TypeName>
+        </Field>
+        <Field Name="CFPF">
+          <DataField>CFPF</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="Projectcontype">
+          <DataField>Projectcontype</DataField>
+          <rd:TypeName>System.Int16</rd:TypeName>
+        </Field>
+        <Field Name="PTD">
+          <DataField>PTD</DataField>
+          <rd:TypeName>System.Decimal</rd:TypeName>
+        </Field>
+        <Field Name="CurrentCulture">
+          <DataField>CurrentCulture</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="ProjectID">
+          <DataField>ProjectID</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="ProjectPhase">
+          <DataField>ProjectPhase</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="ProjectName">
+          <DataField>ProjectName</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="ProjectConType">
+          <DataField>ProjectConType</DataField>
+          <rd:TypeName>System.Int16</rd:TypeName>
+        </Field>
+        <Field Name="DisplayProject">
+          <DataField>DisplayProject</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="PhasePercent">
+          <DataField>PhasePercent</DataField>
+          <rd:TypeName>System.Single</rd:TypeName>
+        </Field>
+        <Field Name="PercentComplete">
+          <DataField>PercentComplete</DataField>
+          <rd:TypeName>System.Single</rd:TypeName>
+        </Field>
+        <Field Name="PhaseDescription">
+          <DataField>PhaseDescription</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="ProjectPONum">
+          <DataField>ProjectPONum</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="SortSequence">
+          <DataField>SortSequence</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="ProjectType">
+          <DataField>ProjectType</DataField>
+          <rd:TypeName>System.Int16</rd:TypeName>
+        </Field>
+        <Field Name="PhaseType">
+          <DataField>PhaseType</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="ParentProject_ID">
+          <DataField>ParentProject_ID</DataField>
+          <rd:TypeName>System.Guid</rd:TypeName>
+        </Field>
+        <Field Name="ParentProjectID">
+          <DataField>ParentProjectID</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="ParentProjectName">
+          <DataField>ParentProjectName</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DisplayParentProject">
+          <DataField>DisplayParentProject</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="ImmediateParentID">
+          <DataField>ImmediateParentID</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="ImmediateParentName">
+          <DataField>ImmediateParentName</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="ImmediateDisplayProject">
+          <DataField>ImmediateDisplayProject</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="ImmediateParentDesc">
+          <DataField>ImmediateParentDesc</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="BTD">
+          <DataField>BTD</DataField>
+          <rd:TypeName>System.Decimal</rd:TypeName>
+        </Field>
+        <Field Name="PBTD">
+          <DataField>PBTD</DataField>
+          <rd:TypeName>System.Decimal</rd:TypeName>
+        </Field>
+        <Field Name="CurrentBilledServ">
+          <DataField>CurrentBilledServ</DataField>
+          <rd:TypeName>System.Decimal</rd:TypeName>
+        </Field>
+        <Field Name="CurrentBilledExp">
+          <DataField>CurrentBilledExp</DataField>
+          <rd:TypeName>System.Decimal</rd:TypeName>
+        </Field>
+        <Field Name="CurrentBilledSerExp">
+          <DataField>CurrentBilledSerExp</DataField>
+          <rd:TypeName>System.Decimal</rd:TypeName>
+        </Field>
+        <Field Name="InvProjConAmt">
+          <DataField>InvProjConAmt</DataField>
+          <rd:TypeName>System.Decimal</rd:TypeName>
+        </Field>
+        <Field Name="ProjectConAmt">
+          <DataField>ProjectConAmt</DataField>
+          <rd:TypeName>System.Decimal</rd:TypeName>
+        </Field>
+      </Fields>
+    </DataSet>
+    <DataSet Name="BQE_DS_INV_Header">
+      <Query>
+        <DataSourceName>BQE_GlobalDataSource</DataSourceName>
+        <CommandType>StoredProcedure</CommandType>
+        <CommandText>sp_Style_INV_Header</CommandText>
+      </Query>
+      <Fields>
+        <Field Name="HEADER1_FONT_SIZE">
+          <DataField>HEADER1_FONT_SIZE</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER2_FONT_SIZE">
+          <DataField>HEADER2_FONT_SIZE</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER3_FONT_SIZE">
+          <DataField>HEADER3_FONT_SIZE</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER1_FONT_COLOR">
+          <DataField>HEADER1_FONT_COLOR</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER2_FONT_COLOR">
+          <DataField>HEADER2_FONT_COLOR</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER3_FONT_COLOR">
+          <DataField>HEADER3_FONT_COLOR</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER1_FONT_WEIGHT">
+          <DataField>HEADER1_FONT_WEIGHT</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER2_FONT_WEIGHT">
+          <DataField>HEADER2_FONT_WEIGHT</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER3_FONT_WEIGHT">
+          <DataField>HEADER3_FONT_WEIGHT</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER1_FONT_FACE">
+          <DataField>HEADER1_FONT_FACE</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER2_FONT_FACE">
+          <DataField>HEADER2_FONT_FACE</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER3_FONT_FACE">
+          <DataField>HEADER3_FONT_FACE</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER1_LINE_HEIGHT">
+          <DataField>HEADER1_LINE_HEIGHT</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER2_LINE_HEIGHT">
+          <DataField>HEADER2_LINE_HEIGHT</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER3_LINE_HEIGHT">
+          <DataField>HEADER3_LINE_HEIGHT</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER1_BG_COLOR">
+          <DataField>HEADER1_BG_COLOR</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER2_BG_COLOR">
+          <DataField>HEADER2_BG_COLOR</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER3_BG_COLOR">
+          <DataField>HEADER3_BG_COLOR</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER1_PADDING_LEFT">
+          <DataField>HEADER1_PADDING_LEFT</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER1_PADDING_RIGHT">
+          <DataField>HEADER1_PADDING_RIGHT</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER1_PADDING_TOP">
+          <DataField>HEADER1_PADDING_TOP</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER1_PADDING_BOTTOM">
+          <DataField>HEADER1_PADDING_BOTTOM</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER2_PADDING_LEFT">
+          <DataField>HEADER2_PADDING_LEFT</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER2_PADDING_RIGHT">
+          <DataField>HEADER2_PADDING_RIGHT</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER2_PADDING_TOP">
+          <DataField>HEADER2_PADDING_TOP</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER2_PADDING_BOTTOM">
+          <DataField>HEADER2_PADDING_BOTTOM</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER3_PADDING_LEFT">
+          <DataField>HEADER3_PADDING_LEFT</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER3_PADDING_RIGHT">
+          <DataField>HEADER3_PADDING_RIGHT</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER3_PADDING_TOP">
+          <DataField>HEADER3_PADDING_TOP</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER3_PADDING_BOTTOM">
+          <DataField>HEADER3_PADDING_BOTTOM</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER1_TEXT_ALIGN">
+          <DataField>HEADER1_TEXT_ALIGN</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER2_TEXT_ALIGN">
+          <DataField>HEADER2_TEXT_ALIGN</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER3_TEXT_ALIGN">
+          <DataField>HEADER3_TEXT_ALIGN</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER1_VERTICAL_ALIGN">
+          <DataField>HEADER1_VERTICAL_ALIGN</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER2_VERTICAL_ALIGN">
+          <DataField>HEADER2_VERTICAL_ALIGN</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER3_VERTICAL_ALIGN">
+          <DataField>HEADER3_VERTICAL_ALIGN</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER1_SPACE_AFTER">
+          <DataField>HEADER1_SPACE_AFTER</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER1_SPACE_BEFORE">
+          <DataField>HEADER1_SPACE_BEFORE</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER2_SPACE_AFTER">
+          <DataField>HEADER2_SPACE_AFTER</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER2_SPACE_BEFORE">
+          <DataField>HEADER2_SPACE_BEFORE</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER3_SPACE_AFTER">
+          <DataField>HEADER3_SPACE_AFTER</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER3_SPACE_BEFORE">
+          <DataField>HEADER3_SPACE_BEFORE</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+      </Fields>
+    </DataSet>
+    <DataSet Name="BQE_DS_INV_Body">
+      <Query>
+        <DataSourceName>BQE_GlobalDataSource</DataSourceName>
+        <CommandType>StoredProcedure</CommandType>
+        <CommandText>sp_Style_INV_Body</CommandText>
+      </Query>
+      <Fields>
+        <Field Name="HEADER1_FONT_SIZE">
+          <DataField>HEADER1_FONT_SIZE</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER2_FONT_SIZE">
+          <DataField>HEADER2_FONT_SIZE</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER3_FONT_SIZE">
+          <DataField>HEADER3_FONT_SIZE</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER1_FONT_COLOR">
+          <DataField>HEADER1_FONT_COLOR</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER2_FONT_COLOR">
+          <DataField>HEADER2_FONT_COLOR</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER3_FONT_COLOR">
+          <DataField>HEADER3_FONT_COLOR</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER1_FONT_WEIGHT">
+          <DataField>HEADER1_FONT_WEIGHT</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER2_FONT_WEIGHT">
+          <DataField>HEADER2_FONT_WEIGHT</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER3_FONT_WEIGHT">
+          <DataField>HEADER3_FONT_WEIGHT</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER1_FONT_FACE">
+          <DataField>HEADER1_FONT_FACE</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER2_FONT_FACE">
+          <DataField>HEADER2_FONT_FACE</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER3_FONT_FACE">
+          <DataField>HEADER3_FONT_FACE</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER1_LINE_HEIGHT">
+          <DataField>HEADER1_LINE_HEIGHT</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER2_LINE_HEIGHT">
+          <DataField>HEADER2_LINE_HEIGHT</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER3_LINE_HEIGHT">
+          <DataField>HEADER3_LINE_HEIGHT</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER1_BG_COLOR">
+          <DataField>HEADER1_BG_COLOR</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER2_BG_COLOR">
+          <DataField>HEADER2_BG_COLOR</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER3_BG_COLOR">
+          <DataField>HEADER3_BG_COLOR</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER1_PADDING_LEFT">
+          <DataField>HEADER1_PADDING_LEFT</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER1_PADDING_RIGHT">
+          <DataField>HEADER1_PADDING_RIGHT</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER1_PADDING_TOP">
+          <DataField>HEADER1_PADDING_TOP</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER1_PADDING_BOTTOM">
+          <DataField>HEADER1_PADDING_BOTTOM</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER2_PADDING_LEFT">
+          <DataField>HEADER2_PADDING_LEFT</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER2_PADDING_RIGHT">
+          <DataField>HEADER2_PADDING_RIGHT</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER2_PADDING_TOP">
+          <DataField>HEADER2_PADDING_TOP</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER2_PADDING_BOTTOM">
+          <DataField>HEADER2_PADDING_BOTTOM</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER3_PADDING_LEFT">
+          <DataField>HEADER3_PADDING_LEFT</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER3_PADDING_RIGHT">
+          <DataField>HEADER3_PADDING_RIGHT</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER3_PADDING_TOP">
+          <DataField>HEADER3_PADDING_TOP</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER3_PADDING_BOTTOM">
+          <DataField>HEADER3_PADDING_BOTTOM</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER1_TEXT_ALIGN">
+          <DataField>HEADER1_TEXT_ALIGN</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER2_TEXT_ALIGN">
+          <DataField>HEADER2_TEXT_ALIGN</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER3_TEXT_ALIGN">
+          <DataField>HEADER3_TEXT_ALIGN</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER1_VERTICAL_ALIGN">
+          <DataField>HEADER1_VERTICAL_ALIGN</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER2_VERTICAL_ALIGN">
+          <DataField>HEADER2_VERTICAL_ALIGN</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER3_VERTICAL_ALIGN">
+          <DataField>HEADER3_VERTICAL_ALIGN</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER1_SPACE_AFTER">
+          <DataField>HEADER1_SPACE_AFTER</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER1_SPACE_BEFORE">
+          <DataField>HEADER1_SPACE_BEFORE</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER2_SPACE_AFTER">
+          <DataField>HEADER2_SPACE_AFTER</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER2_SPACE_BEFORE">
+          <DataField>HEADER2_SPACE_BEFORE</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER3_SPACE_AFTER">
+          <DataField>HEADER3_SPACE_AFTER</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER3_SPACE_BEFORE">
+          <DataField>HEADER3_SPACE_BEFORE</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA1_FONT_SIZE">
+          <DataField>DATA1_FONT_SIZE</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA2_FONT_SIZE">
+          <DataField>DATA2_FONT_SIZE</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA3_FONT_SIZE">
+          <DataField>DATA3_FONT_SIZE</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA1_FONT_COLOR">
+          <DataField>DATA1_FONT_COLOR</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA2_FONT_COLOR">
+          <DataField>DATA2_FONT_COLOR</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA3_FONT_COLOR">
+          <DataField>DATA3_FONT_COLOR</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA1_FONT_WEIGHT">
+          <DataField>DATA1_FONT_WEIGHT</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA2_FONT_WEIGHT">
+          <DataField>DATA2_FONT_WEIGHT</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA3_FONT_WEIGHT">
+          <DataField>DATA3_FONT_WEIGHT</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA1_FONT_FACE">
+          <DataField>DATA1_FONT_FACE</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA2_FONT_FACE">
+          <DataField>DATA2_FONT_FACE</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA3_FONT_FACE">
+          <DataField>DATA3_FONT_FACE</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA1_LINE_HEIGHT">
+          <DataField>DATA1_LINE_HEIGHT</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA2_LINE_HEIGHT">
+          <DataField>DATA2_LINE_HEIGHT</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA3_LINE_HEIGHT">
+          <DataField>DATA3_LINE_HEIGHT</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA1_BG_COLOR">
+          <DataField>DATA1_BG_COLOR</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA2_BG_COLOR">
+          <DataField>DATA2_BG_COLOR</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA3_BG_COLOR">
+          <DataField>DATA3_BG_COLOR</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA1_PADDING_LEFT">
+          <DataField>DATA1_PADDING_LEFT</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA1_PADDING_RIGHT">
+          <DataField>DATA1_PADDING_RIGHT</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA1_PADDING_TOP">
+          <DataField>DATA1_PADDING_TOP</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA1_PADDING_BOTTOM">
+          <DataField>DATA1_PADDING_BOTTOM</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA2_PADDING_LEFT">
+          <DataField>DATA2_PADDING_LEFT</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA2_PADDING_RIGHT">
+          <DataField>DATA2_PADDING_RIGHT</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA2_PADDING_TOP">
+          <DataField>DATA2_PADDING_TOP</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA2_PADDING_BOTTOM">
+          <DataField>DATA2_PADDING_BOTTOM</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA3_PADDING_LEFT">
+          <DataField>DATA3_PADDING_LEFT</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA3_PADDING_RIGHT">
+          <DataField>DATA3_PADDING_RIGHT</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA3_PADDING_TOP">
+          <DataField>DATA3_PADDING_TOP</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA3_PADDING_BOTTOM">
+          <DataField>DATA3_PADDING_BOTTOM</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA1_TEXT_ALIGN">
+          <DataField>DATA1_TEXT_ALIGN</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA2_TEXT_ALIGN">
+          <DataField>DATA2_TEXT_ALIGN</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA3_TEXT_ALIGN">
+          <DataField>DATA3_TEXT_ALIGN</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA1_VERTICAL_ALIGN">
+          <DataField>DATA1_VERTICAL_ALIGN</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA2_VERTICAL_ALIGN">
+          <DataField>DATA2_VERTICAL_ALIGN</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA3_VERTICAL_ALIGN">
+          <DataField>DATA3_VERTICAL_ALIGN</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA1_SPACE_AFTER">
+          <DataField>DATA1_SPACE_AFTER</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA1_SPACE_BEFORE">
+          <DataField>DATA1_SPACE_BEFORE</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA2_SPACE_AFTER">
+          <DataField>DATA2_SPACE_AFTER</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA2_SPACE_BEFORE">
+          <DataField>DATA2_SPACE_BEFORE</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA3_SPACE_AFTER">
+          <DataField>DATA3_SPACE_AFTER</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA3_SPACE_BEFORE">
+          <DataField>DATA3_SPACE_BEFORE</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+      </Fields>
+    </DataSet>
+    <DataSet Name="BQE_DS_INV_Footer">
+      <Query>
+        <DataSourceName>BQE_GlobalDataSource</DataSourceName>
+        <CommandType>StoredProcedure</CommandType>
+        <CommandText>sp_Style_INV_Footer</CommandText>
+      </Query>
+      <Fields>
+        <Field Name="HEADER1_FONT_SIZE">
+          <DataField>HEADER1_FONT_SIZE</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER2_FONT_SIZE">
+          <DataField>HEADER2_FONT_SIZE</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER3_FONT_SIZE">
+          <DataField>HEADER3_FONT_SIZE</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER1_FONT_COLOR">
+          <DataField>HEADER1_FONT_COLOR</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER2_FONT_COLOR">
+          <DataField>HEADER2_FONT_COLOR</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER3_FONT_COLOR">
+          <DataField>HEADER3_FONT_COLOR</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER1_FONT_WEIGHT">
+          <DataField>HEADER1_FONT_WEIGHT</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER2_FONT_WEIGHT">
+          <DataField>HEADER2_FONT_WEIGHT</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER3_FONT_WEIGHT">
+          <DataField>HEADER3_FONT_WEIGHT</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER1_FONT_FACE">
+          <DataField>HEADER1_FONT_FACE</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER2_FONT_FACE">
+          <DataField>HEADER2_FONT_FACE</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER3_FONT_FACE">
+          <DataField>HEADER3_FONT_FACE</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER1_LINE_HEIGHT">
+          <DataField>HEADER1_LINE_HEIGHT</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER2_LINE_HEIGHT">
+          <DataField>HEADER2_LINE_HEIGHT</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER3_LINE_HEIGHT">
+          <DataField>HEADER3_LINE_HEIGHT</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER1_BG_COLOR">
+          <DataField>HEADER1_BG_COLOR</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER2_BG_COLOR">
+          <DataField>HEADER2_BG_COLOR</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER3_BG_COLOR">
+          <DataField>HEADER3_BG_COLOR</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER1_PADDING_LEFT">
+          <DataField>HEADER1_PADDING_LEFT</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER1_PADDING_RIGHT">
+          <DataField>HEADER1_PADDING_RIGHT</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER1_PADDING_TOP">
+          <DataField>HEADER1_PADDING_TOP</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER1_PADDING_BOTTOM">
+          <DataField>HEADER1_PADDING_BOTTOM</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER2_PADDING_LEFT">
+          <DataField>HEADER2_PADDING_LEFT</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER2_PADDING_RIGHT">
+          <DataField>HEADER2_PADDING_RIGHT</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER2_PADDING_TOP">
+          <DataField>HEADER2_PADDING_TOP</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER2_PADDING_BOTTOM">
+          <DataField>HEADER2_PADDING_BOTTOM</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER3_PADDING_LEFT">
+          <DataField>HEADER3_PADDING_LEFT</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER3_PADDING_RIGHT">
+          <DataField>HEADER3_PADDING_RIGHT</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER3_PADDING_TOP">
+          <DataField>HEADER3_PADDING_TOP</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER3_PADDING_BOTTOM">
+          <DataField>HEADER3_PADDING_BOTTOM</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER1_TEXT_ALIGN">
+          <DataField>HEADER1_TEXT_ALIGN</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER2_TEXT_ALIGN">
+          <DataField>HEADER2_TEXT_ALIGN</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER3_TEXT_ALIGN">
+          <DataField>HEADER3_TEXT_ALIGN</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER1_VERTICAL_ALIGN">
+          <DataField>HEADER1_VERTICAL_ALIGN</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER2_VERTICAL_ALIGN">
+          <DataField>HEADER2_VERTICAL_ALIGN</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER3_VERTICAL_ALIGN">
+          <DataField>HEADER3_VERTICAL_ALIGN</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER1_SPACE_AFTER">
+          <DataField>HEADER1_SPACE_AFTER</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER1_SPACE_BEFORE">
+          <DataField>HEADER1_SPACE_BEFORE</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER2_SPACE_AFTER">
+          <DataField>HEADER2_SPACE_AFTER</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER2_SPACE_BEFORE">
+          <DataField>HEADER2_SPACE_BEFORE</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER3_SPACE_AFTER">
+          <DataField>HEADER3_SPACE_AFTER</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER3_SPACE_BEFORE">
+          <DataField>HEADER3_SPACE_BEFORE</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+      </Fields>
+    </DataSet>
+    <DataSet Name="BQE_DS_CustomLabels">
+      <Query>
+        <DataSourceName>BQE_GlobalDataSource</DataSourceName>
+        <CommandText>SELECT        EntityType, cFieldName, cFieldCaption, cFieldMask
+FROM            CustomLabel where EntityType IN(6,16,9,1,21,222,7)</CommandText>
+      </Query>
+      <Fields>
+        <Field Name="EntityType">
+          <DataField>EntityType</DataField>
+          <rd:TypeName>System.Int32</rd:TypeName>
+        </Field>
+        <Field Name="cFieldName">
+          <DataField>cFieldName</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="cFieldCaption">
+          <DataField>cFieldCaption</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="cFieldMask">
+          <DataField>cFieldMask</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+      </Fields>
+    </DataSet>
+    <DataSet Name="BQE_DS_GlobalSetting">
+      <Query>
+        <DataSourceName>BQE_GlobalDataSource</DataSourceName>
+        <CommandText>Select * from GlobalSetting where Name ='FRMBILLREV_BILLINGTHROUGH' 
+OR Name Like '%DECIMAL%' OR Name='GENERAL_ELECTRONIC_INVOICE_CALC_METHOD'
+OR NAME='FRMPROJECT_SHOW_TE_MEMO'
+OR NAME='MISC_HIDE_NO_CHARGE_TIMEENTRIES'
+OR NAME='MISC_HIDE_NO_CHARGE_EXPENTRIES'
+OR NAME='GENERAL_SHOW_ELECTRONIC_REFERENCENO_ON_INVOICE'</CommandText>
+      </Query>
+      <Fields>
+        <Field Name="Setting_ID">
+          <DataField>Setting_ID</DataField>
+          <rd:TypeName>System.Guid</rd:TypeName>
+        </Field>
+        <Field Name="Name">
+          <DataField>Name</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="Value">
+          <DataField>Value</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DefaultValue">
+          <DataField>DefaultValue</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="LastUpdated">
+          <DataField>LastUpdated</DataField>
+          <rd:TypeName>System.DateTime</rd:TypeName>
+        </Field>
+        <Field Name="CreatedBy_ID">
+          <DataField>CreatedBy_ID</DataField>
+          <rd:TypeName>System.Guid</rd:TypeName>
+        </Field>
+        <Field Name="LastUpdatedBy_ID">
+          <DataField>LastUpdatedBy_ID</DataField>
+          <rd:TypeName>System.Guid</rd:TypeName>
+        </Field>
+        <Field Name="CreatedOn">
+          <DataField>CreatedOn</DataField>
+          <rd:TypeName>System.DateTime</rd:TypeName>
+        </Field>
+        <Field Name="APPID">
+          <DataField>APPID</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+      </Fields>
+    </DataSet>
+  </DataSets>
+  <ReportSections>
+    <ReportSection>
+      <Body>
+        <ReportItems>
+          <Tablix Name="Tablix2">
+            <TablixBody>
+              <TablixColumns>
+                <TablixColumn>
+                  <Width>1.03287in</Width>
+                </TablixColumn>
+                <TablixColumn>
+                  <Width>2.34698in</Width>
+                </TablixColumn>
+                <TablixColumn>
+                  <Width>0.80903in</Width>
+                </TablixColumn>
+                <TablixColumn>
+                  <Width>0.80903in</Width>
+                </TablixColumn>
+                <TablixColumn>
+                  <Width>0.80903in</Width>
+                </TablixColumn>
+                <TablixColumn>
+                  <Width>1.58681in</Width>
+                </TablixColumn>
+                <TablixColumn>
+                  <Width>0.30903in</Width>
+                </TablixColumn>
+              </TablixColumns>
+              <TablixRows>
+                <TablixRow>
+                  <Height>0.25in</Height>
+                  <TablixCells>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="ProjectID">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Fields!ProjectID.Value</Value>
+                                  <Style>
+                                    <FontFamily>Century Gothic</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                    <TextDecoration>None</TextDecoration>
+                                  </Style>
+                                </TextRun>
+                                <TextRun>
+                                  <Value> - </Value>
+                                  <Style>
+                                    <FontFamily>Century Gothic</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                    <TextDecoration>None</TextDecoration>
+                                  </Style>
+                                </TextRun>
+                                <TextRun>
+                                  <Value>=IIF(Fields!PhaseDescription.Value="" OR ISNOTHING(TRIM(Fields!PhaseDescription.Value)),Fields!ProjectName.Value,Fields!PhaseDescription.Value)</Value>
+                                  <Style>
+                                    <FontStyle>Italic</FontStyle>
+                                    <FontFamily>Century Gothic</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                    <TextDecoration>None</TextDecoration>
+                                    <Color>DimGray</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Left</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>ProjectID</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>Silver</Color>
+                              <Style>None</Style>
+                            </Border>
+                            <BottomBorder>
+                              <Color>Silver</Color>
+                              <Style>Solid</Style>
+                              <Width>1pt</Width>
+                            </BottomBorder>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingLeft>=First(Fields!HEADER2_PADDING_LEFT.Value, "BQE_DS_INV_Body")</PaddingLeft>
+                            <PaddingRight>=First(Fields!HEADER2_PADDING_RIGHT.Value, "BQE_DS_INV_Body")</PaddingRight>
+                            <PaddingTop>=First(Fields!HEADER2_PADDING_TOP.Value, "BQE_DS_INV_Body")</PaddingTop>
+                            <PaddingBottom>=First(Fields!HEADER2_PADDING_BOTTOM.Value, "BQE_DS_INV_Body")</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                        <ColSpan>4</ColSpan>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell />
+                    <TablixCell />
+                    <TablixCell />
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Textbox43">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Max((Fields!BTD.Value)) * Parameters!CurrentMultiplier.Value</Value>
+                                  <Style>
+                                    <FontFamily>Century Gothic</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                    <Format>="C2"</Format>
+                                    <TextDecoration>None</TextDecoration>
+                                    <Language>=Fields!CurrentCulture.Value</Language>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Right</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>Textbox43</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>Silver</Color>
+                              <Style>None</Style>
+                            </Border>
+                            <BottomBorder>
+                              <Style>Solid</Style>
+                            </BottomBorder>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingLeft>=First(Fields!HEADER2_PADDING_LEFT.Value, "BQE_DS_INV_Body")</PaddingLeft>
+                            <PaddingRight>=First(Fields!HEADER2_PADDING_RIGHT.Value, "BQE_DS_INV_Body")</PaddingRight>
+                            <PaddingTop>=First(Fields!HEADER2_PADDING_TOP.Value, "BQE_DS_INV_Body")</PaddingTop>
+                            <PaddingBottom>=First(Fields!HEADER2_PADDING_BOTTOM.Value, "BQE_DS_INV_Body")</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Textbox3">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value />
+                                  <Style>
+                                    <FontFamily>Century Gothic</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                    <TextDecoration>None</TextDecoration>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Right</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>Textbox3</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>Silver</Color>
+                              <Style>None</Style>
+                            </Border>
+                            <BottomBorder>
+                              <Color>Silver</Color>
+                              <Style>Solid</Style>
+                              <Width>1pt</Width>
+                            </BottomBorder>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingLeft>=First(Fields!HEADER2_PADDING_LEFT.Value, "BQE_DS_INV_Body")</PaddingLeft>
+                            <PaddingRight>=First(Fields!HEADER2_PADDING_RIGHT.Value, "BQE_DS_INV_Body")</PaddingRight>
+                            <PaddingTop>=First(Fields!HEADER2_PADDING_TOP.Value, "BQE_DS_INV_Body")</PaddingTop>
+                            <PaddingBottom>=First(Fields!HEADER2_PADDING_BOTTOM.Value, "BQE_DS_INV_Body")</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                        <ColSpan>2</ColSpan>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell />
+                  </TablixCells>
+                </TablixRow>
+                <TablixRow>
+                  <Height>0.13834in</Height>
+                  <TablixCells>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Textbox49">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value />
+                                  <Style>
+                                    <FontStyle>=First(Fields!DATA1_FONT_SIZE.Value, "BQE_DS_INV_Body")</FontStyle>
+                                    <FontSize>8pt</FontSize>
+                                    <FontWeight>=First(Fields!DATA1_FONT_WEIGHT.Value, "BQE_DS_INV_Body")</FontWeight>
+                                    <Color>=First(Fields!DATA1_FONT_COLOR.Value, "BQE_DS_INV_Body")</Color>
+                                    <Language>=Variables!Region.Value</Language>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Right</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>Textbox49</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Style>None</Style>
+                            </Border>
+                            <VerticalAlign>=First(Fields!DATA1_VERTICAL_ALIGN.Value, "BQE_DS_INV_Body")</VerticalAlign>
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                        <ColSpan>7</ColSpan>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell />
+                    <TablixCell />
+                    <TablixCell />
+                    <TablixCell />
+                    <TablixCell />
+                    <TablixCell />
+                  </TablixCells>
+                </TablixRow>
+              </TablixRows>
+            </TablixBody>
+            <TablixColumnHierarchy>
+              <TablixMembers>
+                <TablixMember />
+                <TablixMember />
+                <TablixMember />
+                <TablixMember />
+                <TablixMember />
+                <TablixMember />
+                <TablixMember />
+              </TablixMembers>
+            </TablixColumnHierarchy>
+            <TablixRowHierarchy>
+              <TablixMembers>
+                <TablixMember>
+                  <Group Name="InvoiceNumber">
+                    <GroupExpressions>
+                      <GroupExpression>=Fields!InvoiceNumber.Value</GroupExpression>
+                    </GroupExpressions>
+                  </Group>
+                  <SortExpressions>
+                    <SortExpression>
+                      <Value>=Fields!InvoiceNumber.Value</Value>
+                    </SortExpression>
+                  </SortExpressions>
+                  <TablixMembers>
+                    <TablixMember>
+                      <Group Name="PhaseID">
+                        <GroupExpressions>
+                          <GroupExpression>=Fields!ProjectID.Value</GroupExpression>
+                        </GroupExpressions>
+                      </Group>
+                      <SortExpressions>
+                        <SortExpression>
+                          <Value>=Fields!SortSequence.Value</Value>
+                        </SortExpression>
+                      </SortExpressions>
+                      <TablixMembers>
+                        <TablixMember />
+                        <TablixMember>
+                          <Group Name="Details" />
+                          <TablixMembers>
+                            <TablixMember />
+                          </TablixMembers>
+                          <Visibility>
+                            <Hidden>true</Hidden>
+                          </Visibility>
+                        </TablixMember>
+                      </TablixMembers>
+                    </TablixMember>
+                  </TablixMembers>
+                </TablixMember>
+              </TablixMembers>
+            </TablixRowHierarchy>
+            <DataSetName>BQE_DS_PhasedInv</DataSetName>
+            <Height>0.38834in</Height>
+            <Width>7.70278in</Width>
+            <Style>
+              <Border>
+                <Style>None</Style>
+              </Border>
+            </Style>
+          </Tablix>
+        </ReportItems>
+        <Height>0.38834in</Height>
+        <Style>
+          <Border>
+            <Style>None</Style>
+          </Border>
+        </Style>
+      </Body>
+      <Width>7.70278in</Width>
+      <Page>
+        <InteractiveHeight>8.3in</InteractiveHeight>
+        <InteractiveWidth>8.5in</InteractiveWidth>
+        <LeftMargin>0in</LeftMargin>
+        <RightMargin>0in</RightMargin>
+        <TopMargin>0in</TopMargin>
+        <BottomMargin>0in</BottomMargin>
+        <Style>
+          <BackgroundColor>White</BackgroundColor>
+        </Style>
+      </Page>
+    </ReportSection>
+  </ReportSections>
+  <ReportParameters>
+    <ReportParameter Name="pConnectionString">
+      <DataType>String</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>=""</Value>
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>pConnectionString</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pCompanyCulture">
+      <DataType>String</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>="en-US"</Value>
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>pCompanyCulture</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pRegionalCulture">
+      <DataType>String</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>="en-US"</Value>
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>pRegionalCulture</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pTemplateFont">
+      <DataType>String</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>="Open sans"</Value>
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>pTemplateFont</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pNumberFormat">
+      <DataType>Integer</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>0</Value>
+        </Values>
+      </DefaultValue>
+      <Prompt>pNumberFormat</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="ParentProjectID">
+      <DataType>String</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:nil="true" />
+        </Values>
+      </DefaultValue>
+      <Prompt>ParentProjectID</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="CreatedOn">
+      <DataType>DateTime</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:nil="true" />
+        </Values>
+      </DefaultValue>
+      <Prompt>CreatedOn</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pInvoiceNumber">
+      <DataType>String</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:nil="true" />
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>pInvoiceNumber</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="CurrentCulture">
+      <DataType>String</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>="en-US"</Value>
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>CurrentCulture</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="CurrentMultiplier">
+      <DataType>Integer</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>=1.00000000</Value>
+        </Values>
+      </DefaultValue>
+      <Prompt>CurrentMultiplier</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pProjectID">
+      <DataType>String</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>="Father"</Value>
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>pProjectID</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+  </ReportParameters>
+  <ReportParametersLayout>
+    <GridLayoutDefinition>
+      <NumberOfColumns>8</NumberOfColumns>
+      <NumberOfRows>7</NumberOfRows>
+      <CellDefinitions>
+        <CellDefinition>
+          <ColumnIndex>0</ColumnIndex>
+          <RowIndex>0</RowIndex>
+          <ParameterName>pConnectionString</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>7</ColumnIndex>
+          <RowIndex>0</RowIndex>
+          <ParameterName>pCompanyCulture</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>0</ColumnIndex>
+          <RowIndex>1</RowIndex>
+          <ParameterName>pRegionalCulture</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>2</ColumnIndex>
+          <RowIndex>3</RowIndex>
+          <ParameterName>pTemplateFont</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>6</ColumnIndex>
+          <RowIndex>4</RowIndex>
+          <ParameterName>pNumberFormat</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>0</ColumnIndex>
+          <RowIndex>6</RowIndex>
+          <ParameterName>ParentProjectID</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>1</ColumnIndex>
+          <RowIndex>6</RowIndex>
+          <ParameterName>CreatedOn</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>2</ColumnIndex>
+          <RowIndex>6</RowIndex>
+          <ParameterName>pInvoiceNumber</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>3</ColumnIndex>
+          <RowIndex>6</RowIndex>
+          <ParameterName>CurrentCulture</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>4</ColumnIndex>
+          <RowIndex>6</RowIndex>
+          <ParameterName>CurrentMultiplier</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>5</ColumnIndex>
+          <RowIndex>6</RowIndex>
+          <ParameterName>pProjectID</ParameterName>
+        </CellDefinition>
+      </CellDefinitions>
+    </GridLayoutDefinition>
+  </ReportParametersLayout>
+  <Code>Public Function Formatter(phone  As String,  formatStr As String)
+if isnothing(formatStr) then 
+	formatStr="##########"
+		end if
+
+if isnothing(phone)
+return phone
+	 
+else
+	IF  phone .Trim().Length = 0 then 
+	return phone
+	else
+		
+	dim i as integer 
+	Dim chars1() As Char = formatStr .ToCharArray()
+	Dim chars2()  As Char =phone .ToCharArray()
+	dim Final_Phone_Format As String =" " 
+	dim j as integer =0
+
+	For i = 0 To chars1.length - 1
+
+	if j&lt;=chars2.length - 1
+
+    	If chars1(i) =  "#" Then
+		Final_Phone_Format = Final_Phone_Format  + chars2(j)
+			j=j+1
+  	else
+      	 Final_Phone_Format = Final_Phone_Format  + chars1(i)
+
+    	End If
+	end if 
+	Next
+
+	return Final_Phone_Format 
+
+end if
+end if
+
+  end function
+
+Public Function Divider (ByVal Dividend As Double, ByVal Divisor As Double)
+If IsNothing(Divisor) Or Divisor = 0
+  Return 0
+Else
+  Return Dividend/Divisor
+End If
+End Function </Code>
+  <Language>en-US</Language>
+  <Variables>
+    <Variable Name="Region">
+      <Value>=Parameters!pRegionalCulture.Value</Value>
+    </Variable>
+    <Variable Name="lblEmployee">
+      <Value>=Lookup("9Caption", Fields!EntityType.Value.ToString + Fields!cFieldName.Value, Fields!cFieldCaption.Value, "BQE_DS_CustomLabels")</Value>
+    </Variable>
+    <Variable Name="lblActivity">
+      <Value>=Lookup("1Caption", Fields!EntityType.Value.ToString + Fields!cFieldName.Value, Fields!cFieldCaption.Value, "BQE_DS_CustomLabels")</Value>
+    </Variable>
+    <Variable Name="lblProject">
+      <Value>=Lookup("16Caption", Fields!EntityType.Value.ToString + Fields!cFieldName.Value, Fields!cFieldCaption.Value, "BQE_DS_CustomLabels")</Value>
+    </Variable>
+    <Variable Name="lblClient">
+      <Value>=Lookup("6Caption", Fields!EntityType.Value.ToString + Fields!cFieldName.Value, Fields!cFieldCaption.Value, "BQE_DS_CustomLabels")</Value>
+    </Variable>
+    <Variable Name="lblExpenseCode">
+      <Value>=Lookup("21Caption", Fields!EntityType.Value.ToString + Fields!cFieldName.Value, Fields!cFieldCaption.Value, "BQE_DS_CustomLabels")</Value>
+    </Variable>
+    <Variable Name="lblMST">
+      <Value>=Lookup("7Main Service Tax (MST)", Fields!EntityType.Value.ToString + Fields!cFieldName.Value, Fields!cFieldCaption.Value, "BQE_DS_CustomLabels")</Value>
+    </Variable>
+    <Variable Name="lblMET">
+      <Value>=Lookup("7Main Expense Tax (MET)", Fields!EntityType.Value.ToString + Fields!cFieldName.Value, Fields!cFieldCaption.Value, "BQE_DS_CustomLabels")</Value>
+    </Variable>
+    <Variable Name="LabelHeaderandFooterLines">
+      <Value>#dde1ea</Value>
+    </Variable>
+    <Variable Name="DetailGroupandTotalLines">
+      <Value>#e8ebf1</Value>
+    </Variable>
+    <Variable Name="lblInvoiceTitle">
+      <Value>=Lookup("7InvoiceTitle", Fields!EntityType.Value.ToString + Fields!cFieldName.Value, Fields!cFieldCaption.Value, "BQE_DS_CustomLabels")</Value>
+    </Variable>
+    <Variable Name="lblProjectPo">
+      <Value>=Lookup("16PO #", Fields!EntityType.Value.ToString + Fields!cFieldName.Value, Fields!cFieldCaption.Value, "BQE_DS_CustomLabels")</Value>
+    </Variable>
+    <Variable Name="lblTaxID">
+      <Value>=Lookup("7TaxID", Fields!EntityType.Value.ToString + Fields!cFieldName.Value, Fields!cFieldCaption.Value, "BQE_DS_CustomLabels")</Value>
+    </Variable>
+  </Variables>
+  <ConsumeContainerWhitespace>true</ConsumeContainerWhitespace>
+  <rd:ReportUnitType>Inch</rd:ReportUnitType>
+  <rd:ReportID>75ef0b16-29c1-48d6-8073-5521a2d84755</rd:ReportID>
+</Report>

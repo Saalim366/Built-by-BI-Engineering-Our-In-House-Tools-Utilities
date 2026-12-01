@@ -1,0 +1,1152 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Report xmlns="http://schemas.microsoft.com/sqlserver/reporting/2016/01/reportdefinition" xmlns:rd="http://schemas.microsoft.com/SQLServer/reporting/reportdesigner">
+  <AutoRefresh>0</AutoRefresh>
+  <DataSources>
+    <DataSource Name="BQE_GlobalDataSource">
+      <ConnectionProperties>
+        <DataProvider>SQL</DataProvider>
+        <ConnectString>=Parameters!pConnectionString.Value</ConnectString>
+      </ConnectionProperties>
+      <rd:SecurityType>None</rd:SecurityType>
+      <rd:DataSourceID>04e4af47-843a-4855-bcf6-7290429dddcb</rd:DataSourceID>
+    </DataSource>
+  </DataSources>
+  <DataSets>
+    <DataSet Name="dsMain">
+      <Query>
+        <DataSourceName>BQE_GlobalDataSource</DataSourceName>
+        <QueryParameters>
+          <QueryParameter Name="@ReportId">
+            <Value>=Parameters!ReportId.Value</Value>
+            <rd:UserDefined>true</rd:UserDefined>
+          </QueryParameter>
+        </QueryParameters>
+        <CommandText>SELECT
+  rp.SortOrder,
+  rp.IsHidden,
+  rpb.ReportParameterName,
+  rpb.Label,
+  rpb.[Type],
+  rpbd.StringValue,
+  rpbd.SortOrder AS DetailSortOrder,
+  rpbd.IsDefault
+FROM dbo.ReportParameter rp
+JOIN dbo.ReportParameterBank rpb
+  ON rpb.ReportParameterBank_ID = rp.ReportParameterBank_ID
+LEFT JOIN dbo.ReportParameterBankDetail rpbd
+  ON rpbd.ReportParameterBank_ID = rpb.ReportParameterBank_ID
+WHERE rp.Report_ID = (
+    SELECT MAX(report_id)
+    FROM reports
+    WHERE ReportName =  LTRIM(RTRIM(@ReportId))
+)
+ORDER BY rp.SortOrder, rpbd.SortOrder;</CommandText>
+      </Query>
+      <Fields>
+        <Field Name="SortOrder">
+          <DataField>SortOrder</DataField>
+          <rd:TypeName>System.Int16</rd:TypeName>
+        </Field>
+        <Field Name="IsHidden">
+          <DataField>IsHidden</DataField>
+          <rd:TypeName>System.Boolean</rd:TypeName>
+        </Field>
+        <Field Name="ReportParameterName">
+          <DataField>ReportParameterName</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="Label">
+          <DataField>Label</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="Type">
+          <DataField>Type</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="StringValue">
+          <DataField>StringValue</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DetailSortOrder">
+          <DataField>DetailSortOrder</DataField>
+          <rd:TypeName>System.Int32</rd:TypeName>
+        </Field>
+        <Field Name="IsDefault">
+          <DataField>IsDefault</DataField>
+          <rd:TypeName>System.Boolean</rd:TypeName>
+        </Field>
+      </Fields>
+    </DataSet>
+    <DataSet Name="dsDoAction">
+      <Query>
+        <DataSourceName>BQE_GlobalDataSource</DataSourceName>
+        <QueryParameters>
+          <QueryParameter Name="@pAction">
+            <Value>=Parameters!Action.Value</Value>
+          </QueryParameter>
+          <QueryParameter Name="@pReportId">
+            <Value>=Parameters!ReportId.Value</Value>
+          </QueryParameter>
+          <QueryParameter Name="@pParamName">
+            <Value>=Parameters!ParamName.Value</Value>
+          </QueryParameter>
+          <QueryParameter Name="@pLabel">
+            <Value>=Parameters!Label.Value</Value>
+          </QueryParameter>
+          <QueryParameter Name="@pType">
+            <Value>=Parameters!Type.Value</Value>
+          </QueryParameter>
+          <QueryParameter Name="@pValuesCsv">
+            <Value>=Parameters!ValuesCsv.Value</Value>
+          </QueryParameter>
+          <QueryParameter Name="@pDefaultVal">
+            <Value>=Parameters!DefaultVal.Value</Value>
+          </QueryParameter>
+          <QueryParameter Name="@pDetailValue">
+            <Value>=Parameters!DetailValue.Value</Value>
+          </QueryParameter>
+        </QueryParameters>
+        <CommandText>DECLARE @Action NVARCHAR(10)= @pAction;
+DECLARE @ReportGuid UNIQUEIDENTIFIER=
+(
+    SELECT MAX(report_id)
+    FROM reports
+    WHERE ReportName = LTRIM(RTRIM(@pReportId))
+);
+DECLARE @ParamName NVARCHAR(510)= NULLIF(LTRIM(RTRIM(@pParamName)), N'');
+DECLARE @Label NVARCHAR(510)= NULLIF(LTRIM(RTRIM(@pLabel)), N'');
+DECLARE @Type NVARCHAR(510)= ISNULL(NULLIF(LTRIM(RTRIM(@pType)), N''), N'0');
+DECLARE @ValuesCsv NVARCHAR(MAX)= NULLIF(LTRIM(RTRIM(@pValuesCsv)), N'');
+DECLARE @DefaultVal NVARCHAR(MAX)= NULLIF(LTRIM(RTRIM(@pDefaultVal)), N'');
+
+-- Used by ADDVAL / DELVAL / SETDEFAULT
+DECLARE @DetailValue NVARCHAR(MAX)= NULLIF(LTRIM(RTRIM(@pDetailValue)), N'');
+IF @ReportGuid IS NULL
+BEGIN
+SELECT 0 AS Success, 
+N'Invalid ReportId GUID.' AS [Message];
+RETURN;
+END;
+IF @Action IS NULL
+OR @Action = N'NONE'
+BEGIN
+SELECT 1 AS Success, 
+N'No action executed.' AS [Message];
+RETURN;
+END;
+BEGIN TRY
+    BEGIN TRAN;
+    DECLARE @BankId UNIQUEIDENTIFIER;
+
+    -- Find existing parameter bank for this report + ParamName
+    SELECT TOP (1) @BankId = rpb.ReportParameterBank_ID
+    FROM dbo.ReportParameter rp
+         JOIN dbo.ReportParameterBank rpb ON rpb.ReportParameterBank_ID = rp.ReportParameterBank_ID
+    WHERE rp.Report_ID = @ReportGuid
+          AND rpb.ReportParameterName = @ParamName;
+    IF @Action = N'ADD'
+        BEGIN
+            IF @ParamName IS NULL
+                THROW 50010, 'ParamName is required for ADD.', 1;
+            IF @BankId IS NOT NULL
+                THROW 50001, 'Param already exists for this report.', 1;
+            IF @Label IS NULL
+                SET @Label = @ParamName;
+            IF @ValuesCsv IS NULL
+                THROW 50002, 'ValuesCsv is required for ADD.', 1;
+            SET @BankId = NEWID();
+            INSERT INTO dbo.ReportParameterBank
+            (ReportParameterBank_ID, 
+             ReportParameterName, 
+             Label, 
+             [Type], 
+             cCompareLabel
+            )
+            VALUES
+            (@BankId, 
+             @ParamName, 
+             @Label, 
+             @Type, 
+             @Label
+            );
+            INSERT INTO dbo.ReportParameter
+            (ReportParameter_ID, 
+             Report_ID, 
+             ReportParameterBank_ID, 
+             SortOrder, 
+             IsHidden
+            )
+            VALUES
+            (NEWID(), 
+             @ReportGuid, 
+             @BankId, 
+            (
+                SELECT CONVERT(SMALLINT, ISNULL(MAX(SortOrder), 0) + 1)
+                FROM dbo.ReportParameter
+                WHERE Report_ID = @ReportGuid
+            ), 
+             0
+            );
+            WITH vals
+                 AS (SELECT SortOrder = CONVERT(INT, [key]), 
+                            StringValue = LTRIM(RTRIM([value]))
+                     FROM OPENJSON(N'["'+REPLACE(REPLACE(@ValuesCsv, N'"', N'\"'), N',', N'","')+N'"]'))
+                 INSERT INTO dbo.ReportParameterBankDetail
+                 (ReportParameterBankDetail_ID, 
+                  ReportParameterBank_ID, 
+                  StringValue, 
+                  cCompareStringValue, 
+                  SortOrder, 
+                  IsDefault
+                 )
+                        SELECT NEWID(), 
+                               @BankId, 
+                               StringValue, 
+                               StringValue, 
+                               SortOrder,
+                               CASE
+                                   WHEN @DefaultVal IS NOT NULL
+                                        AND StringValue = @DefaultVal
+                                   THEN 1
+                                   ELSE 0
+                               END
+                        FROM vals;
+            IF @DefaultVal IS NOT NULL
+                UPDATE dbo.ReportParameterBankDetail
+                  SET 
+                      IsDefault = CASE
+                                      WHEN StringValue = @DefaultVal
+                                      THEN 1
+                                      ELSE 0
+                                  END
+                WHERE ReportParameterBank_ID = @BankId;
+        END;
+        ELSE
+        IF @Action IN(N'DELETE', N'HIDE', N'UNHIDE', N'DELVAL', N'ADDVAL', N'SETDEFAULT')
+            BEGIN
+                IF @ParamName IS NULL
+                    THROW 50011, 'ParamName is required for DELETE/HIDE/UNHIDE/DELVAL/ADDVAL/SETDEFAULT.', 1;
+                IF @BankId IS NULL
+                    THROW 50003, 'Param not found for this report.', 1;
+                IF @Action = N'SETDEFAULT'
+                    BEGIN
+                        IF @DetailValue IS NULL
+                            THROW 50015, 'DetailValue is required for SETDEFAULT.', 1;
+                        IF NOT EXISTS
+                        (
+                            SELECT 1
+                            FROM dbo.ReportParameterBankDetail d
+                            WHERE d.ReportParameterBank_ID = @BankId
+                                  AND d.StringValue = @DetailValue
+                        )
+                            THROW 50016, 'Value not found to set as default.', 1;
+                        UPDATE dbo.ReportParameterBankDetail
+                          SET 
+                              IsDefault = CASE
+                                              WHEN StringValue = @DetailValue
+                                              THEN 1
+                                              ELSE 0
+                                          END
+                        WHERE ReportParameterBank_ID = @BankId;
+                    END;
+                    ELSE
+                    IF @Action = N'ADDVAL'
+                        BEGIN
+                            IF @DetailValue IS NULL
+                                THROW 50013, 'DetailValue is required for ADDVAL.', 1;
+                            IF EXISTS
+                            (
+                                SELECT 1
+                                FROM dbo.ReportParameterBankDetail d
+                                WHERE d.ReportParameterBank_ID = @BankId
+                                      AND d.StringValue = @DetailValue
+                            )
+                                THROW 50014, 'Value already exists for this parameter.', 1;
+                            INSERT INTO dbo.ReportParameterBankDetail
+                            (ReportParameterBankDetail_ID, 
+                             ReportParameterBank_ID, 
+                             StringValue, 
+                             cCompareStringValue, 
+                             SortOrder, 
+                             IsDefault
+                            )
+                            VALUES
+                            (NEWID(), 
+                             @BankId, 
+                             @DetailValue, 
+                             @DetailValue, 
+                            (
+                                SELECT ISNULL(MAX(SortOrder), -1) + 1
+                                FROM dbo.ReportParameterBankDetail
+                                WHERE ReportParameterBank_ID = @BankId
+                            ), 
+                             0
+                            );
+                        END;
+                        ELSE
+                        IF @Action = N'DELVAL'
+                            BEGIN
+                                IF @DetailValue IS NULL
+                                    THROW 50012, 'DetailValue is required for DELVAL.', 1;
+                                DELETE FROM dbo.ReportParameterBankDetail
+                                WHERE ReportParameterBank_ID = @BankId
+                                      AND StringValue = @DetailValue;
+
+                                -- Auto-fix default if the default was deleted (optional but recommended)
+                                IF NOT EXISTS
+                                (
+                                    SELECT 1
+                                    FROM dbo.ReportParameterBankDetail
+                                    WHERE ReportParameterBank_ID = @BankId
+                                          AND IsDefault = 1
+                                )
+                                    BEGIN
+                                        WITH firstval
+                                             AS (SELECT TOP (1) ReportParameterBankDetail_ID
+                                                 FROM dbo.ReportParameterBankDetail
+                                                 WHERE ReportParameterBank_ID = @BankId
+                                                 ORDER BY SortOrder)
+                                             UPDATE d
+                                               SET 
+                                                   IsDefault = 1
+                                             FROM dbo.ReportParameterBankDetail d
+                                                  JOIN firstval f ON f.ReportParameterBankDetail_ID = d.ReportParameterBankDetail_ID;
+                                    END;
+                            END;
+                            ELSE
+                            IF @Action = N'DELETE'
+                                BEGIN
+                                    DELETE FROM dbo.ReportParameterBankDetail
+                                    WHERE ReportParameterBank_ID = @BankId;
+                                    DELETE FROM dbo.ReportParameter
+                                    WHERE Report_ID = @ReportGuid
+                                          AND ReportParameterBank_ID = @BankId;
+                                    DELETE FROM dbo.ReportParameterBank
+                                    WHERE ReportParameterBank_ID = @BankId;
+                                END;
+                                ELSE
+                                IF @Action = N'HIDE'
+                                    UPDATE dbo.ReportParameter
+                                      SET 
+                                          IsHidden = 1
+                                    WHERE Report_ID = @ReportGuid
+                                          AND ReportParameterBank_ID = @BankId;
+                                    ELSE
+                                    UPDATE dbo.ReportParameter
+                                      SET 
+                                          IsHidden = 0
+                                    WHERE Report_ID = @ReportGuid
+                                          AND ReportParameterBank_ID = @BankId;
+            END;
+            ELSE
+            THROW 50004, 'Invalid Action. Use NONE/ADD/ADDVAL/DELVAL/SETDEFAULT/DELETE/HIDE/UNHIDE.', 1;
+    COMMIT;
+    SELECT 1 AS Success, 
+           N'Action completed.' AS [Message];
+END TRY
+BEGIN CATCH
+    IF @@TRANCOUNT &gt; 0
+        ROLLBACK;
+    SELECT 0 AS Success, 
+           ERROR_MESSAGE() AS [Message];
+END CATCH;</CommandText>
+        <rd:UseGenericDesigner>true</rd:UseGenericDesigner>
+      </Query>
+      <Fields>
+        <Field Name="Success">
+          <DataField>Success</DataField>
+          <rd:TypeName>System.Int32</rd:TypeName>
+        </Field>
+        <Field Name="Message">
+          <DataField>Message</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+      </Fields>
+    </DataSet>
+  </DataSets>
+  <ReportSections>
+    <ReportSection>
+      <Body>
+        <ReportItems>
+          <Tablix Name="Tablix1">
+            <TablixBody>
+              <TablixColumns>
+                <TablixColumn>
+                  <Width>1.92333in</Width>
+                </TablixColumn>
+                <TablixColumn>
+                  <Width>1.72542in</Width>
+                </TablixColumn>
+                <TablixColumn>
+                  <Width>1.35042in</Width>
+                </TablixColumn>
+                <TablixColumn>
+                  <Width>1.35042in</Width>
+                </TablixColumn>
+                <TablixColumn>
+                  <Width>1.35042in</Width>
+                </TablixColumn>
+              </TablixColumns>
+              <TablixRows>
+                <TablixRow>
+                  <Height>0.25in</Height>
+                  <TablixCells>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Textbox2">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>Report Parameter Name</Value>
+                                  <Style>
+                                    <FontStyle>Normal</FontStyle>
+                                    <FontFamily>Century Gothic</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                    <TextDecoration>None</TextDecoration>
+                                    <Color>#000000</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style />
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>Textbox2</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <BackgroundColor>WhiteSmoke</BackgroundColor>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingLeft>1pt</PaddingLeft>
+                            <PaddingRight>1pt</PaddingRight>
+                            <PaddingTop>1pt</PaddingTop>
+                            <PaddingBottom>1pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Textbox4">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>Core Label</Value>
+                                  <Style>
+                                    <FontStyle>Normal</FontStyle>
+                                    <FontFamily>Century Gothic</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                    <TextDecoration>None</TextDecoration>
+                                    <Color>#000000</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style />
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>Textbox4</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <BackgroundColor>WhiteSmoke</BackgroundColor>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingLeft>1pt</PaddingLeft>
+                            <PaddingRight>1pt</PaddingRight>
+                            <PaddingTop>1pt</PaddingTop>
+                            <PaddingBottom>1pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Textbox8">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>StringValue</Value>
+                                  <Style>
+                                    <FontStyle>Normal</FontStyle>
+                                    <FontFamily>Century Gothic</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                    <TextDecoration>None</TextDecoration>
+                                    <Color>#000000</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style />
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>Textbox8</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <BackgroundColor>WhiteSmoke</BackgroundColor>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingLeft>1pt</PaddingLeft>
+                            <PaddingRight>1pt</PaddingRight>
+                            <PaddingTop>1pt</PaddingTop>
+                            <PaddingBottom>1pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Textbox10">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>IsDefault</Value>
+                                  <Style>
+                                    <FontStyle>Normal</FontStyle>
+                                    <FontFamily>Century Gothic</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                    <TextDecoration>None</TextDecoration>
+                                    <Color>#000000</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style />
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>Textbox10</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <BackgroundColor>WhiteSmoke</BackgroundColor>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingLeft>1pt</PaddingLeft>
+                            <PaddingRight>1pt</PaddingRight>
+                            <PaddingTop>1pt</PaddingTop>
+                            <PaddingBottom>1pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Textbox6">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>IsHidden</Value>
+                                  <Style>
+                                    <FontStyle>Normal</FontStyle>
+                                    <FontFamily>Century Gothic</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                    <TextDecoration>None</TextDecoration>
+                                    <Color>#000000</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style />
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>Textbox6</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <BackgroundColor>WhiteSmoke</BackgroundColor>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingLeft>1pt</PaddingLeft>
+                            <PaddingRight>1pt</PaddingRight>
+                            <PaddingTop>1pt</PaddingTop>
+                            <PaddingBottom>1pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                  </TablixCells>
+                </TablixRow>
+                <TablixRow>
+                  <Height>0.25in</Height>
+                  <TablixCells>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="ReportParameterName">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Fields!ReportParameterName.Value</Value>
+                                  <Style>
+                                    <FontFamily>Century Gothic</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style />
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>ReportParameterName</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingLeft>1pt</PaddingLeft>
+                            <PaddingRight>1pt</PaddingRight>
+                            <PaddingTop>1pt</PaddingTop>
+                            <PaddingBottom>1pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Label">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Fields!Label.Value</Value>
+                                  <Style>
+                                    <FontFamily>Century Gothic</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style />
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>Label</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingLeft>1pt</PaddingLeft>
+                            <PaddingRight>1pt</PaddingRight>
+                            <PaddingTop>1pt</PaddingTop>
+                            <PaddingBottom>1pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="StringValue">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Fields!StringValue.Value</Value>
+                                  <Style>
+                                    <FontFamily>Century Gothic</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style />
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>StringValue</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingLeft>1pt</PaddingLeft>
+                            <PaddingRight>1pt</PaddingRight>
+                            <PaddingTop>1pt</PaddingTop>
+                            <PaddingBottom>1pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="IsDefault">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Fields!IsDefault.Value</Value>
+                                  <Style>
+                                    <FontFamily>Century Gothic</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style />
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>IsDefault</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingLeft>1pt</PaddingLeft>
+                            <PaddingRight>1pt</PaddingRight>
+                            <PaddingTop>1pt</PaddingTop>
+                            <PaddingBottom>1pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="IsHidden">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Fields!IsHidden.Value</Value>
+                                  <Style>
+                                    <FontFamily>Century Gothic</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style />
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>IsHidden</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingLeft>1pt</PaddingLeft>
+                            <PaddingRight>1pt</PaddingRight>
+                            <PaddingTop>1pt</PaddingTop>
+                            <PaddingBottom>1pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                  </TablixCells>
+                </TablixRow>
+              </TablixRows>
+            </TablixBody>
+            <TablixColumnHierarchy>
+              <TablixMembers>
+                <TablixMember />
+                <TablixMember />
+                <TablixMember />
+                <TablixMember />
+                <TablixMember />
+              </TablixMembers>
+            </TablixColumnHierarchy>
+            <TablixRowHierarchy>
+              <TablixMembers>
+                <TablixMember>
+                  <KeepWithGroup>After</KeepWithGroup>
+                </TablixMember>
+                <TablixMember>
+                  <Group Name="Details" />
+                </TablixMember>
+              </TablixMembers>
+            </TablixRowHierarchy>
+            <DataSetName>dsMain</DataSetName>
+            <Top>0.04167in</Top>
+            <Left>0.4in</Left>
+            <Height>0.5in</Height>
+            <Width>7.70001in</Width>
+            <Style>
+              <Border>
+                <Style>None</Style>
+              </Border>
+            </Style>
+          </Tablix>
+        </ReportItems>
+        <Height>0.56875in</Height>
+        <Style>
+          <Border>
+            <Style>None</Style>
+          </Border>
+        </Style>
+      </Body>
+      <Width>8.5in</Width>
+      <Page>
+        <PageHeader>
+          <Height>0.49736in</Height>
+          <PrintOnFirstPage>true</PrintOnFirstPage>
+          <PrintOnLastPage>true</PrintOnLastPage>
+          <ReportItems>
+            <Textbox Name="Textbox1">
+              <CanGrow>true</CanGrow>
+              <KeepTogether>true</KeepTogether>
+              <Paragraphs>
+                <Paragraph>
+                  <TextRuns>
+                    <TextRun>
+                      <Value>=UCASE(First(Fields!Message.Value, "dsDoAction"))</Value>
+                      <Style>
+                        <FontFamily>Century Gothic</FontFamily>
+                        <FontWeight>Bold</FontWeight>
+                      </Style>
+                    </TextRun>
+                  </TextRuns>
+                  <Style>
+                    <TextAlign>Center</TextAlign>
+                  </Style>
+                </Paragraph>
+              </Paragraphs>
+              <rd:DefaultName>Textbox1</rd:DefaultName>
+              <Top>0.2in</Top>
+              <Left>0.4in</Left>
+              <Height>0.25in</Height>
+              <Width>7.7in</Width>
+              <Style>
+                <Border>
+                  <Style>None</Style>
+                </Border>
+                <VerticalAlign>Middle</VerticalAlign>
+                <PaddingLeft>1pt</PaddingLeft>
+                <PaddingRight>1pt</PaddingRight>
+                <PaddingTop>1pt</PaddingTop>
+                <PaddingBottom>1pt</PaddingBottom>
+              </Style>
+            </Textbox>
+          </ReportItems>
+          <Style>
+            <Border>
+              <Style>None</Style>
+            </Border>
+          </Style>
+        </PageHeader>
+        <PageFooter>
+          <Height>0.47431in</Height>
+          <PrintOnFirstPage>true</PrintOnFirstPage>
+          <PrintOnLastPage>true</PrintOnLastPage>
+          <ReportItems>
+            <Textbox Name="Textbox29">
+              <CanGrow>true</CanGrow>
+              <KeepTogether>true</KeepTogether>
+              <Paragraphs>
+                <Paragraph>
+                  <TextRuns>
+                    <TextRun>
+                      <Value>Printed On: </Value>
+                      <Style>
+                        <FontFamily>Century Gothic</FontFamily>
+                        <FontSize>8pt</FontSize>
+                        <FontWeight>Normal</FontWeight>
+                        <Format>d</Format>
+                        <Color>DimGray</Color>
+                      </Style>
+                    </TextRun>
+                    <TextRun>
+                      <Value>=Globals!ExecutionTime</Value>
+                      <Style>
+                        <FontFamily>Century Gothic</FontFamily>
+                        <FontSize>8pt</FontSize>
+                        <FontWeight>Normal</FontWeight>
+                        <Format>d</Format>
+                        <Color>DimGray</Color>
+                      </Style>
+                    </TextRun>
+                    <TextRun>
+                      <Value xml:space="preserve"> </Value>
+                      <Style>
+                        <FontFamily>Century Gothic</FontFamily>
+                        <FontSize>8pt</FontSize>
+                        <Format>d</Format>
+                        <Color>#424548</Color>
+                      </Style>
+                    </TextRun>
+                    <TextRun>
+                      <Value>|</Value>
+                      <Style>
+                        <FontFamily>Century Gothic</FontFamily>
+                        <FontSize>8pt</FontSize>
+                        <Format>d</Format>
+                        <Color>Gray</Color>
+                      </Style>
+                    </TextRun>
+                    <TextRun>
+                      <Value xml:space="preserve"> </Value>
+                      <Style>
+                        <FontFamily>Century Gothic</FontFamily>
+                        <FontSize>8pt</FontSize>
+                        <FontWeight>Bold</FontWeight>
+                        <Format>d</Format>
+                      </Style>
+                    </TextRun>
+                    <TextRun>
+                      <Value>By SF</Value>
+                      <Style>
+                        <FontFamily>Century Gothic</FontFamily>
+                        <FontSize>8pt</FontSize>
+                        <FontWeight>Bold</FontWeight>
+                      </Style>
+                    </TextRun>
+                  </TextRuns>
+                  <Style>
+                    <TextAlign>Right</TextAlign>
+                  </Style>
+                </Paragraph>
+              </Paragraphs>
+              <rd:DefaultName>Textbox29</rd:DefaultName>
+              <Top>0.02778in</Top>
+              <Left>0.4in</Left>
+              <Height>0.25in</Height>
+              <Width>7.7in</Width>
+              <Style>
+                <Border>
+                  <Style>None</Style>
+                </Border>
+                <VerticalAlign>Middle</VerticalAlign>
+                <PaddingLeft>1pt</PaddingLeft>
+                <PaddingRight>1pt</PaddingRight>
+                <PaddingTop>1pt</PaddingTop>
+                <PaddingBottom>1pt</PaddingBottom>
+              </Style>
+            </Textbox>
+          </ReportItems>
+          <Style>
+            <Border>
+              <Style>None</Style>
+            </Border>
+          </Style>
+        </PageFooter>
+        <PageWidth>17in</PageWidth>
+        <InteractiveHeight>8.3in</InteractiveHeight>
+        <InteractiveWidth>8.5in</InteractiveWidth>
+        <LeftMargin>0in</LeftMargin>
+        <RightMargin>0in</RightMargin>
+        <TopMargin>0in</TopMargin>
+        <BottomMargin>0in</BottomMargin>
+        <Style>
+          <BackgroundColor>White</BackgroundColor>
+        </Style>
+      </Page>
+    </ReportSection>
+  </ReportSections>
+  <ReportParameters>
+    <ReportParameter Name="pConnectionString">
+      <DataType>String</DataType>
+      <DefaultValue>
+        <Values>
+          <Value>="Data Source=KO-SREP-001\SQLEXPRESS2012;Initial Catalog=GalaxySample"</Value>
+        </Values>
+      </DefaultValue>
+      <Prompt>pConnectionString</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="Action">
+      <DataType>String</DataType>
+      <DefaultValue>
+        <Values>
+          <Value>NONE</Value>
+        </Values>
+      </DefaultValue>
+      <Prompt>Action</Prompt>
+      <ValidValues>
+        <ParameterValues>
+          <ParameterValue>
+            <Value>NONE</Value>
+            <Label>NONE</Label>
+          </ParameterValue>
+          <ParameterValue>
+            <Value>ADD</Value>
+            <Label>ADD</Label>
+          </ParameterValue>
+          <ParameterValue>
+            <Value>DELETE</Value>
+            <Label>DELETE</Label>
+          </ParameterValue>
+          <ParameterValue>
+            <Value>HIDE</Value>
+            <Label>HIDE</Label>
+          </ParameterValue>
+          <ParameterValue>
+            <Value>UNHIDE</Value>
+            <Label>UNHIDE</Label>
+          </ParameterValue>
+          <ParameterValue>
+            <Value>DELVAL</Value>
+            <Label>DELETE VALUE</Label>
+          </ParameterValue>
+          <ParameterValue>
+            <Value>ADDVAL</Value>
+            <Label>ADD VALUE</Label>
+          </ParameterValue>
+        </ParameterValues>
+      </ValidValues>
+    </ReportParameter>
+    <ReportParameter Name="ReportId">
+      <DataType>String</DataType>
+      <DefaultValue>
+        <Values>
+          <Value>="Trial Balance Accrual Basis - Copy"</Value>
+        </Values>
+      </DefaultValue>
+      <Prompt>Report Name</Prompt>
+    </ReportParameter>
+    <ReportParameter Name="ParamName">
+      <DataType>String</DataType>
+      <DefaultValue>
+        <Values>
+          <Value>=""</Value>
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>Param Name</Prompt>
+    </ReportParameter>
+    <ReportParameter Name="Label">
+      <DataType>String</DataType>
+      <DefaultValue>
+        <Values>
+          <Value>=""</Value>
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>Core Label</Prompt>
+    </ReportParameter>
+    <ReportParameter Name="Type">
+      <DataType>String</DataType>
+      <DefaultValue>
+        <Values>
+          <Value>="0"</Value>
+        </Values>
+      </DefaultValue>
+      <Prompt>Type</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="ValuesCsv">
+      <DataType>String</DataType>
+      <DefaultValue>
+        <Values>
+          <Value>=""</Value>
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>Values Csv</Prompt>
+    </ReportParameter>
+    <ReportParameter Name="DefaultVal">
+      <DataType>String</DataType>
+      <DefaultValue>
+        <Values>
+          <Value>=""</Value>
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>Default Value</Prompt>
+    </ReportParameter>
+    <ReportParameter Name="DetailValue">
+      <DataType>String</DataType>
+      <DefaultValue>
+        <Values>
+          <Value>=""</Value>
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>Detail Value</Prompt>
+    </ReportParameter>
+  </ReportParameters>
+  <ReportParametersLayout>
+    <GridLayoutDefinition>
+      <NumberOfColumns>8</NumberOfColumns>
+      <NumberOfRows>5</NumberOfRows>
+      <CellDefinitions>
+        <CellDefinition>
+          <ColumnIndex>0</ColumnIndex>
+          <RowIndex>0</RowIndex>
+          <ParameterName>pConnectionString</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>1</ColumnIndex>
+          <RowIndex>0</RowIndex>
+          <ParameterName>Action</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>2</ColumnIndex>
+          <RowIndex>0</RowIndex>
+          <ParameterName>ReportId</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>3</ColumnIndex>
+          <RowIndex>0</RowIndex>
+          <ParameterName>ParamName</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>4</ColumnIndex>
+          <RowIndex>0</RowIndex>
+          <ParameterName>Label</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>5</ColumnIndex>
+          <RowIndex>0</RowIndex>
+          <ParameterName>Type</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>6</ColumnIndex>
+          <RowIndex>0</RowIndex>
+          <ParameterName>ValuesCsv</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>7</ColumnIndex>
+          <RowIndex>0</RowIndex>
+          <ParameterName>DefaultVal</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>0</ColumnIndex>
+          <RowIndex>1</RowIndex>
+          <ParameterName>DetailValue</ParameterName>
+        </CellDefinition>
+      </CellDefinitions>
+    </GridLayoutDefinition>
+  </ReportParametersLayout>
+  <Code>
+
+
+Public Function Divider (ByVal Dividend As Double, ByVal Divisor As Double)
+If IsNothing(Divisor) Or Divisor = 0
+  Return 0
+Else
+  Return Dividend/Divisor
+End If
+End Function </Code>
+  <Language>en-US</Language>
+  <ConsumeContainerWhitespace>true</ConsumeContainerWhitespace>
+  <rd:ReportUnitType>Inch</rd:ReportUnitType>
+  <rd:ReportID>75ef0b16-29c1-48d6-8073-5521a2d84755</rd:ReportID>
+</Report>

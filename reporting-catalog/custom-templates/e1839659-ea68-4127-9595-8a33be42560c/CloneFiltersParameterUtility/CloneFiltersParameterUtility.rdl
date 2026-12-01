@@ -1,0 +1,1573 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Report xmlns="http://schemas.microsoft.com/sqlserver/reporting/2016/01/reportdefinition" xmlns:rd="http://schemas.microsoft.com/SQLServer/reporting/reportdesigner" xmlns:am="http://schemas.microsoft.com/sqlserver/reporting/authoringmetadata">
+  <rd:ReportUnitType>Inch</rd:ReportUnitType>
+  <rd:ReportID>7549285f-4ddb-47c6-af65-7765d6f68a18</rd:ReportID>
+  <am:AuthoringMetadata>
+    <am:CreatedBy>
+      <am:Name>MSRB</am:Name>
+      <am:Version>15.1.30001.02</am:Version>
+    </am:CreatedBy>
+    <am:UpdatedBy>
+      <am:Name>MSRB</am:Name>
+      <am:Version>15.1.30001.02</am:Version>
+    </am:UpdatedBy>
+    <am:LastModifiedTimestamp>2026-09-25T09:56:37.3920320Z</am:LastModifiedTimestamp>
+  </am:AuthoringMetadata>
+  <AutoRefresh>0</AutoRefresh>
+  <DataSources>
+    <DataSource Name="BQE_GlobalDataSource">
+      <rd:SecurityType>None</rd:SecurityType>
+      <ConnectionProperties>
+        <DataProvider>SQL</DataProvider>
+        <ConnectString>=Parameters!pConnectionString.Value</ConnectString>
+      </ConnectionProperties>
+      <rd:DataSourceID>b7e21c4a-13f9-4d82-9a6e-c05d78b34f12</rd:DataSourceID>
+    </DataSource>
+  </DataSources>
+  <DataSets>
+    <DataSet Name="dsCustomReports">
+      <Query>
+        <DataSourceName>BQE_GlobalDataSource</DataSourceName>
+        <rd:UseGenericDesigner>true</rd:UseGenericDesigner>
+        <CommandText>
+SELECT
+    CAST(r.Report_ID AS NVARCHAR(36)) AS Report_ID,
+    r.ReportName
+      + CASE WHEN ISNULL(r.ReportGroup, '') &lt;&gt; ''
+             THEN ' [' + r.ReportGroup + ']'
+             ELSE '' END AS DisplayName
+FROM dbo.Reports r
+WHERE r.isSystemReport = 0 and r.IsInvoice=0
+
+UNION ALL
+
+SELECT
+    'NONE' AS Report_ID,
+    N'— Select a custom report —' AS DisplayName
+
+ORDER BY DisplayName;
+        </CommandText>
+        <Timeout>30</Timeout>
+      </Query>
+      <Fields>
+        <Field Name="Report_ID">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>Report_ID</DataField>
+        </Field>
+        <Field Name="DisplayName">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>DisplayName</DataField>
+        </Field>
+      </Fields>
+    </DataSet>
+    <DataSet Name="dsStandardReports">
+      <Query>
+        <DataSourceName>BQE_GlobalDataSource</DataSourceName>
+        <rd:UseGenericDesigner>true</rd:UseGenericDesigner>
+        <CommandText>
+SELECT
+    CAST(r.Report_ID AS NVARCHAR(36)) AS Report_ID,
+    r.ReportName
+      + CASE WHEN ISNULL(r.ReportGroup, '') &lt;&gt; ''
+             THEN ' [' + r.ReportGroup + ']'
+             ELSE '' END AS DisplayName
+FROM dbo.Reports r
+WHERE r.isSystemReport = 1 and r.IsInvoice=0
+
+UNION ALL
+
+SELECT
+    'NONE' AS Report_ID,
+    N'— Select a standard report —' AS DisplayName
+
+ORDER BY DisplayName;
+        </CommandText>
+        <Timeout>30</Timeout>
+      </Query>
+      <Fields>
+        <Field Name="Report_ID">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>Report_ID</DataField>
+        </Field>
+        <Field Name="DisplayName">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>DisplayName</DataField>
+        </Field>
+      </Fields>
+    </DataSet>
+    <DataSet Name="dsCloneItems">
+      <Query>
+        <DataSourceName>BQE_GlobalDataSource</DataSourceName>
+        <QueryParameters>
+          <QueryParameter Name="@CustomReportID">
+            <Value>=Parameters!CustomReportID.Value</Value>
+          </QueryParameter>
+          <QueryParameter Name="@CloneMode">
+            <Value>=Parameters!CloneMode.Value</Value>
+          </QueryParameter>
+          <QueryParameter Name="@StandardReportID">
+            <Value>=Parameters!StandardReportID.Value</Value>
+          </QueryParameter>
+        </QueryParameters>
+        <CommandText>
+SELECT item.ItemID, item.ItemName,
+       item.ItemName + N' [' + CASE WHEN ((@CloneMode = 'Parameters' AND EXISTS (
+ SELECT 1 FROM dbo.ReportParameter target
+ JOIN dbo.ReportParameterBank bank ON bank.ReportParameterBank_ID = target.ReportParameterBank_ID
+ WHERE target.Report_ID = TRY_CAST(@CustomReportID AS UNIQUEIDENTIFIER)
+   AND bank.ReportParameterName = item.InternalName
+)) OR (@CloneMode = 'Filters' AND EXISTS (
+ SELECT 1 FROM dbo.ReportFilter target
+ WHERE target.Report_ID = TRY_CAST(@CustomReportID AS UNIQUEIDENTIFIER)
+   AND target.ReportFilterBank_ID = item.BankID
+))) THEN N'ALREADY EXISTS' ELSE N'READY TO CLONE' END
+       + N'; ' + CASE WHEN item.IsHidden = 1 THEN N'HIDDEN' ELSE N'VISIBLE' END + N']' AS SelectionLabel,
+       item.SortOrder
+FROM (
+
+SELECT CAST(src.ReportParameter_ID AS NVARCHAR(36)) AS ItemID,
+       src.ReportParameterBank_ID AS BankID,
+       COALESCE(bank.Label, bank.ReportParameterName, N'(Unnamed parameter)') AS ItemName,
+       bank.ReportParameterName AS InternalName,
+       COALESCE(CONVERT(NVARCHAR(100), bank.[Type]), 'N/A') AS ItemType,
+       CAST(ISNULL(src.IsHidden, 0) AS BIT) AS IsHidden,
+       ISNULL(src.SortOrder, 0) AS SortOrder,
+       ROW_NUMBER() OVER (PARTITION BY bank.ReportParameterName
+                          ORDER BY ISNULL(src.SortOrder, 0), src.ReportParameter_ID) AS ChoiceRank
+FROM dbo.ReportParameter src
+JOIN dbo.ReportParameterBank bank ON bank.ReportParameterBank_ID = src.ReportParameterBank_ID
+WHERE src.Report_ID = TRY_CAST(@StandardReportID AS UNIQUEIDENTIFIER)
+  AND @CloneMode = 'Parameters'
+  AND bank.ReportParameterName IS NOT NULL
+
+UNION ALL
+SELECT CAST(src.ReportFilter_ID AS NVARCHAR(36)), src.ReportFilterBank_ID,
+       COALESCE(bank.ReportFilterName, N'(Unnamed filter)'), bank.ReportFilterName,
+       COALESCE(CONVERT(NVARCHAR(100), bank.[Type]), 'N/A'),
+       CAST(CASE WHEN ISNULL(src.IsVisible, 1) = 1 THEN 0 ELSE 1 END AS BIT),
+       ISNULL(src.SortOrder, 0),
+       ROW_NUMBER() OVER (PARTITION BY src.ReportFilterBank_ID
+                          ORDER BY ISNULL(src.SortOrder, 0), src.ReportFilter_ID)
+FROM dbo.ReportFilter src
+JOIN dbo.ReportFilterBank bank ON bank.ReportFilterBank_ID = src.ReportFilterBank_ID
+WHERE src.Report_ID = TRY_CAST(@StandardReportID AS UNIQUEIDENTIFIER)
+  AND @CloneMode = 'Filters'
+  AND src.IsVisible=1
+
+) item
+WHERE 
+item.ChoiceRank = 1
+AND EXISTS (SELECT 1 FROM dbo.Reports WHERE Report_ID = TRY_CAST(@StandardReportID AS UNIQUEIDENTIFIER) AND isSystemReport = 1)
+AND EXISTS (SELECT 1 FROM dbo.Reports WHERE Report_ID = TRY_CAST(@CustomReportID AS UNIQUEIDENTIFIER) AND isSystemReport = 0)
+
+
+UNION ALL
+SELECT N'NONE', N'-- None selected --', N'-- None selected --', -1
+ORDER BY SortOrder, ItemName;</CommandText>
+        <Timeout>60</Timeout>
+      </Query>
+      <Fields>
+        <Field Name="ItemID">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>ItemID</DataField>
+        </Field>
+        <Field Name="ItemName">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>ItemName</DataField>
+        </Field>
+        <Field Name="SelectionLabel">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>SelectionLabel</DataField>
+        </Field>
+        <Field Name="SortOrder">
+          <rd:TypeName>System.Int32</rd:TypeName>
+          <DataField>SortOrder</DataField>
+        </Field>
+      </Fields>
+    </DataSet>
+    <DataSet Name="dsExecutionOptions">
+      <Query>
+        <DataSourceName>BQE_GlobalDataSource</DataSourceName>
+        <QueryParameters>
+          <QueryParameter Name="@CustomReportID">
+            <Value>=Parameters!CustomReportID.Value</Value>
+          </QueryParameter>
+          <QueryParameter Name="@CloneMode">
+            <Value>=Parameters!CloneMode.Value</Value>
+          </QueryParameter>
+          <QueryParameter Name="@StandardReportID">
+            <Value>=Parameters!StandardReportID.Value</Value>
+          </QueryParameter>
+          <QueryParameter Name="@SelectedIDs">
+            <Value>=Join(Parameters!SelectedItems.Value, ",")</Value>
+          </QueryParameter>
+          <QueryParameter Name="@CloneToken">
+            <Value>="CLONE|" &amp; Parameters!CustomReportID.Value &amp; "|" &amp; Parameters!CloneMode.Value &amp; "|" &amp; Parameters!StandardReportID.Value &amp; "|" &amp; Join(Parameters!SelectedItems.Value, ",")</Value>
+          </QueryParameter>
+        </QueryParameters>
+        <CommandText>
+SELECT N'PREVIEW' AS ExecutionValue, N'Preview only - no changes' AS ExecutionLabel, 0 AS SortOrder
+UNION ALL
+SELECT @CloneToken, N'Clone selected items now', 1
+WHERE @CloneMode IN ('Parameters', 'Filters')
+  AND EXISTS (SELECT 1 FROM dbo.Reports WHERE Report_ID = TRY_CAST(@CustomReportID AS UNIQUEIDENTIFIER) AND isSystemReport = 0)
+  AND EXISTS (SELECT 1 FROM dbo.Reports WHERE Report_ID = TRY_CAST(@StandardReportID AS UNIQUEIDENTIFIER) AND isSystemReport = 1)
+  AND EXISTS (SELECT 1 FROM STRING_SPLIT(ISNULL(@SelectedIDs, ''), ',') s
+              WHERE TRY_CAST(LTRIM(RTRIM(s.value)) AS UNIQUEIDENTIFIER) IS NOT NULL)
+ORDER BY SortOrder;
+</CommandText>
+        <Timeout>60</Timeout>
+      </Query>
+      <Fields>
+        <Field Name="ExecutionValue">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>ExecutionValue</DataField>
+        </Field>
+        <Field Name="ExecutionLabel">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>ExecutionLabel</DataField>
+        </Field>
+        <Field Name="SortOrder">
+          <rd:TypeName>System.Int32</rd:TypeName>
+          <DataField>SortOrder</DataField>
+        </Field>
+      </Fields>
+    </DataSet>
+    <DataSet Name="dsCloneResults">
+      <Query>
+        <DataSourceName>BQE_GlobalDataSource</DataSourceName>
+        <QueryParameters>
+          <QueryParameter Name="@CustomReportID">
+            <Value>=Parameters!CustomReportID.Value</Value>
+          </QueryParameter>
+          <QueryParameter Name="@CloneMode">
+            <Value>=Parameters!CloneMode.Value</Value>
+          </QueryParameter>
+          <QueryParameter Name="@StandardReportID">
+            <Value>=Parameters!StandardReportID.Value</Value>
+          </QueryParameter>
+          <QueryParameter Name="@SelectedIDs">
+            <Value>=Join(Parameters!SelectedItems.Value, ",")</Value>
+          </QueryParameter>
+          <QueryParameter Name="@ApplyChanges">
+            <Value>=IIF(Parameters!Execution.Value = ("CLONE|" &amp; Parameters!CustomReportID.Value &amp; "|" &amp; Parameters!CloneMode.Value &amp; "|" &amp; Parameters!StandardReportID.Value &amp; "|" &amp; Join(Parameters!SelectedItems.Value, ",")), 1, 0)</Value>
+          </QueryParameter>
+        </QueryParameters>
+        <CommandText>
+SET NOCOUNT ON;
+SET XACT_ABORT ON;
+DECLARE @SourceID UNIQUEIDENTIFIER = TRY_CAST(@StandardReportID AS UNIQUEIDENTIFIER);
+DECLARE @TargetID UNIQUEIDENTIFIER = TRY_CAST(@CustomReportID AS UNIQUEIDENTIFIER);
+DECLARE @RowsCloned INT = 0;
+DECLARE @TargetAllowed BIT = 0;
+DECLARE @Candidates TABLE (
+ ItemID UNIQUEIDENTIFIER PRIMARY KEY, BankID UNIQUEIDENTIFIER NOT NULL,
+ ItemName NVARCHAR(MAX), InternalName NVARCHAR(MAX), ItemType NVARCHAR(100),
+ IsHidden BIT, SortOrder INT, IsSelected BIT, AlreadyExists BIT
+);
+DECLARE @ParameterMap TABLE (
+ SourceItemID UNIQUEIDENTIFIER PRIMARY KEY, SourceBankID UNIQUEIDENTIFIER,
+ NewBankID UNIQUEIDENTIFIER NOT NULL
+);
+DECLARE @AddedFilters TABLE (BankID UNIQUEIDENTIFIER PRIMARY KEY);
+
+BEGIN TRY
+ IF @ApplyChanges = 1
+ BEGIN
+  BEGIN TRANSACTION;
+  -- Serialize clones into the same target through this utility.
+  SELECT @TargetAllowed = CASE WHEN isSystemReport = 0 THEN 1 ELSE 0 END
+  FROM dbo.Reports WITH (UPDLOCK, HOLDLOCK) WHERE Report_ID = @TargetID;
+  IF @TargetAllowed = 0 OR @SourceID IS NULL OR @TargetID IS NULL
+     OR @SourceID = @TargetID OR @CloneMode NOT IN ('Parameters', 'Filters')
+     OR NOT EXISTS (SELECT 1 FROM dbo.Reports WHERE Report_ID = @SourceID AND isSystemReport = 1)
+   THROW 50081, 'Choose a standard source report, a custom target report, and Parameters or Filters.', 1;
+ END;
+
+ INSERT INTO @Candidates
+ SELECT TRY_CAST(item.ItemID AS UNIQUEIDENTIFIER), item.BankID, item.ItemName,
+        item.InternalName, item.ItemType, item.IsHidden, item.SortOrder,
+        CAST(CASE WHEN EXISTS (
+          SELECT 1 FROM STRING_SPLIT(ISNULL(@SelectedIDs, ''), ',') s
+          WHERE TRY_CAST(LTRIM(RTRIM(s.value)) AS UNIQUEIDENTIFIER) = TRY_CAST(item.ItemID AS UNIQUEIDENTIFIER)
+        ) THEN 1 ELSE 0 END AS BIT),
+        CAST(CASE WHEN ((@CloneMode = 'Parameters' AND EXISTS (
+ SELECT 1 FROM dbo.ReportParameter target
+ JOIN dbo.ReportParameterBank bank ON bank.ReportParameterBank_ID = target.ReportParameterBank_ID
+ WHERE target.Report_ID = TRY_CAST(@CustomReportID AS UNIQUEIDENTIFIER)
+   AND bank.ReportParameterName = item.InternalName
+)) OR (@CloneMode = 'Filters' AND EXISTS (
+ SELECT 1 FROM dbo.ReportFilter target
+ WHERE target.Report_ID = TRY_CAST(@CustomReportID AS UNIQUEIDENTIFIER)
+   AND target.ReportFilterBank_ID = item.BankID
+))) THEN 1 ELSE 0 END AS BIT)
+ FROM (
+
+SELECT CAST(src.ReportParameter_ID AS NVARCHAR(36)) AS ItemID,
+       src.ReportParameterBank_ID AS BankID,
+       COALESCE(bank.Label, bank.ReportParameterName, N'(Unnamed parameter)') AS ItemName,
+       bank.ReportParameterName AS InternalName,
+       COALESCE(CONVERT(NVARCHAR(100), bank.[Type]), 'N/A') AS ItemType,
+       CAST(ISNULL(src.IsHidden, 0) AS BIT) AS IsHidden,
+       ISNULL(src.SortOrder, 0) AS SortOrder,
+       ROW_NUMBER() OVER (PARTITION BY bank.ReportParameterName
+                          ORDER BY ISNULL(src.SortOrder, 0), src.ReportParameter_ID) AS ChoiceRank
+FROM dbo.ReportParameter src
+JOIN dbo.ReportParameterBank bank ON bank.ReportParameterBank_ID = src.ReportParameterBank_ID
+WHERE src.Report_ID = TRY_CAST(@StandardReportID AS UNIQUEIDENTIFIER)
+  AND @CloneMode = 'Parameters'
+  AND bank.ReportParameterName IS NOT NULL
+UNION ALL
+SELECT CAST(src.ReportFilter_ID AS NVARCHAR(36)), src.ReportFilterBank_ID,
+       COALESCE(bank.ReportFilterName, N'(Unnamed filter)'), bank.ReportFilterName,
+       COALESCE(CONVERT(NVARCHAR(100), bank.[Type]), 'N/A'),
+       CAST(CASE WHEN ISNULL(src.IsVisible, 1) = 1 THEN 0 ELSE 1 END AS BIT),
+       ISNULL(src.SortOrder, 0),
+       ROW_NUMBER() OVER (PARTITION BY src.ReportFilterBank_ID
+                          ORDER BY ISNULL(src.SortOrder, 0), src.ReportFilter_ID)
+FROM dbo.ReportFilter src
+JOIN dbo.ReportFilterBank bank ON bank.ReportFilterBank_ID = src.ReportFilterBank_ID
+WHERE src.Report_ID = TRY_CAST(@StandardReportID AS UNIQUEIDENTIFIER)
+  AND @CloneMode = 'Filters'
+
+ ) item
+ WHERE 
+item.ChoiceRank = 1
+AND EXISTS (SELECT 1 FROM dbo.Reports WHERE Report_ID = TRY_CAST(@StandardReportID AS UNIQUEIDENTIFIER) AND isSystemReport = 1)
+AND EXISTS (SELECT 1 FROM dbo.Reports WHERE Report_ID = TRY_CAST(@CustomReportID AS UNIQUEIDENTIFIER) AND isSystemReport = 0)
+
+;
+
+ IF @ApplyChanges = 1 AND @CloneMode = 'Parameters'
+ BEGIN
+  INSERT INTO @ParameterMap (SourceItemID, SourceBankID, NewBankID)
+  SELECT ItemID, BankID, NEWID() FROM @Candidates
+  WHERE IsSelected = 1 AND AlreadyExists = 0;
+  SELECT @RowsCloned = COUNT(*) FROM @ParameterMap;
+
+  IF @RowsCloned &gt; 0
+  BEGIN
+   DECLARE @MaximumSortOrder INT;
+   SELECT @MaximumSortOrder = ISNULL(MAX(CONVERT(INT, SortOrder)), 0)
+   FROM dbo.ReportParameter WITH (UPDLOCK, HOLDLOCK) WHERE Report_ID = @TargetID;
+   IF @MaximumSortOrder + @RowsCloned &gt; 32767
+    THROW 50080, 'The target parameter sort order exceeds the SMALLINT limit.', 1;
+
+   INSERT INTO dbo.ReportParameterBank
+    (ReportParameterBank_ID, ReportParameterName, Label, [Type], cCompareLabel)
+   SELECT map.NewBankID, bank.ReportParameterName, bank.Label, bank.[Type], bank.cCompareLabel
+   FROM @ParameterMap map
+   JOIN dbo.ReportParameterBank bank ON bank.ReportParameterBank_ID = map.SourceBankID;
+
+   INSERT INTO dbo.ReportParameter
+    (ReportParameter_ID, Report_ID, ReportParameterBank_ID, SortOrder, IsHidden)
+   SELECT NEWID(), @TargetID, map.NewBankID,
+          CONVERT(SMALLINT, @MaximumSortOrder + ROW_NUMBER() OVER (ORDER BY item.SortOrder, item.ItemID)),
+          item.IsHidden
+   FROM @ParameterMap map JOIN @Candidates item ON item.ItemID = map.SourceItemID;
+
+   INSERT INTO dbo.ReportParameterBankDetail
+    (ReportParameterBankDetail_ID, ReportParameterBank_ID, StringValue, cCompareStringValue, SortOrder, IsDefault)
+   SELECT NEWID(), map.NewBankID, detail.StringValue, detail.cCompareStringValue, detail.SortOrder, detail.IsDefault
+   FROM @ParameterMap map
+   JOIN dbo.ReportParameterBankDetail detail ON detail.ReportParameterBank_ID = map.SourceBankID;
+  END;
+ END;
+
+ IF @ApplyChanges = 1 AND @CloneMode = 'Filters'
+ BEGIN
+  INSERT INTO dbo.ReportFilter
+   (ReportFilter_ID, Report_ID, ReportFilterBank_ID, IsVisible, SortOrder, FilterLevel)
+  OUTPUT inserted.ReportFilterBank_ID INTO @AddedFilters (BankID)
+  SELECT NEWID(), @TargetID, src.ReportFilterBank_ID, src.IsVisible, src.SortOrder, src.FilterLevel
+  FROM @Candidates item
+  JOIN dbo.ReportFilter src ON src.ReportFilter_ID = item.ItemID AND src.Report_ID = @SourceID
+  WHERE item.IsSelected = 1 AND item.AlreadyExists = 0;
+  SET @RowsCloned = @@ROWCOUNT;
+ END;
+
+ IF @ApplyChanges = 1 COMMIT TRANSACTION;
+END TRY
+BEGIN CATCH
+ IF XACT_STATE() &lt;&gt; 0 ROLLBACK TRANSACTION;
+ THROW;
+END CATCH;
+
+-- The table reads these results after cloning, avoiding stale pre-clone status.
+SELECT CAST(item.ItemID AS NVARCHAR(36)) AS ItemID,
+       item.ItemName, item.InternalName, item.ItemType, item.SortOrder, item.IsHidden,
+       CASE WHEN item.IsHidden = 1 THEN 'HIDDEN' ELSE 'VISIBLE' END AS SourceStatus,
+       item.IsSelected,
+       CASE WHEN EXISTS (SELECT 1 FROM @ParameterMap map WHERE map.SourceItemID = item.ItemID)
+                  OR EXISTS (SELECT 1 FROM @AddedFilters added WHERE added.BankID = item.BankID)
+            THEN 'CLONED'
+            WHEN item.AlreadyExists = 1 THEN 'ALREADY EXISTS'
+            ELSE 'READY TO CLONE' END AS CloneStatus,
+       CASE WHEN item.AlreadyExists = 0 THEN 1 ELSE 0 END AS WasAvailable,
+       CASE WHEN item.IsSelected = 1 AND item.AlreadyExists = 0 THEN 1 ELSE 0 END AS SelectedReady,
+       CASE WHEN item.IsSelected = 1 AND item.AlreadyExists = 1 THEN 1 ELSE 0 END AS SelectedExisting,
+       @RowsCloned AS RowsCloned
+FROM @Candidates item
+ORDER BY item.SortOrder, item.ItemName;
+</CommandText>
+        <Timeout>60</Timeout>
+      </Query>
+      <Fields>
+        <Field Name="ItemID">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>ItemID</DataField>
+        </Field>
+        <Field Name="ItemName">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>ItemName</DataField>
+        </Field>
+        <Field Name="InternalName">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>InternalName</DataField>
+        </Field>
+        <Field Name="ItemType">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>ItemType</DataField>
+        </Field>
+        <Field Name="SortOrder">
+          <rd:TypeName>System.Int32</rd:TypeName>
+          <DataField>SortOrder</DataField>
+        </Field>
+        <Field Name="IsHidden">
+          <rd:TypeName>System.Boolean</rd:TypeName>
+          <DataField>IsHidden</DataField>
+        </Field>
+        <Field Name="SourceStatus">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>SourceStatus</DataField>
+        </Field>
+        <Field Name="IsSelected">
+          <rd:TypeName>System.Boolean</rd:TypeName>
+          <DataField>IsSelected</DataField>
+        </Field>
+        <Field Name="CloneStatus">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>CloneStatus</DataField>
+        </Field>
+        <Field Name="WasAvailable">
+          <rd:TypeName>System.Int32</rd:TypeName>
+          <DataField>WasAvailable</DataField>
+        </Field>
+        <Field Name="SelectedReady">
+          <rd:TypeName>System.Int32</rd:TypeName>
+          <DataField>SelectedReady</DataField>
+        </Field>
+        <Field Name="SelectedExisting">
+          <rd:TypeName>System.Int32</rd:TypeName>
+          <DataField>SelectedExisting</DataField>
+        </Field>
+        <Field Name="RowsCloned">
+          <rd:TypeName>System.Int32</rd:TypeName>
+          <DataField>RowsCloned</DataField>
+        </Field>
+      </Fields>
+    </DataSet>
+  </DataSets>
+  <ReportSections>
+    <ReportSection>
+      <Body>
+        <ReportItems>
+          <Textbox Name="txtStatusBanner">
+            <rd:DefaultName>txtStatusBanner</rd:DefaultName>
+            <CanGrow>true</CanGrow>
+            <KeepTogether>true</KeepTogether>
+            <Paragraphs>
+              <Paragraph>
+                <TextRuns>
+                  <TextRun>
+                    <Value>=IIF(Parameters!StandardReportID.Value = "NONE", "Step 1: select the standard report to copy from.",
+IIF(Parameters!CustomReportID.Value = "NONE", "Step 2: select the custom report that will receive the cloned items.",
+IIF(Parameters!CloneMode.Value = "NONE", "Step 3: choose Parameters or Filters.",
+IIF(CountRows("dsCloneResults") = 0, "The standard report has no items of this type. Choose another standard report or item type.",
+IIF(Parameters!Execution.Value = ("CLONE|" &amp; Parameters!CustomReportID.Value &amp; "|" &amp; Parameters!CloneMode.Value &amp; "|" &amp; Parameters!StandardReportID.Value &amp; "|" &amp; Join(Parameters!SelectedItems.Value, ",")), CStr(IIF(IsNothing(First(Fields!RowsCloned.Value, "dsCloneResults")), 0, First(Fields!RowsCloned.Value, "dsCloneResults"))) &amp; " " &amp; LCase(Parameters!CloneMode.Value) &amp; " cloned. " &amp; CStr(IIF(IsNothing(Sum(Fields!SelectedExisting.Value, "dsCloneResults")), 0, Sum(Fields!SelectedExisting.Value, "dsCloneResults"))) &amp; " selected items already existed and were skipped.",
+"Preview only. " &amp; CStr(IIF(IsNothing(Sum(Fields!SelectedReady.Value, "dsCloneResults")), 0, Sum(Fields!SelectedReady.Value, "dsCloneResults"))) &amp; " selected items can be cloned; nothing has been saved.")))))</Value>
+                    <Style>
+                      <FontStyle>Normal</FontStyle>
+                      <FontSize>9pt</FontSize>
+                      <FontWeight>Bold</FontWeight>
+                      <Color>#24415f</Color>
+                    </Style>
+                  </TextRun>
+                </TextRuns>
+                <Style>
+                  <TextAlign>Left</TextAlign>
+                </Style>
+              </Paragraph>
+            </Paragraphs>
+            <Top>0.44in</Top>
+            <Left>0.25in</Left>
+            <Height>0.36in</Height>
+            <Width>11.5in</Width>
+            <Style>
+              <Border>
+                <Style>None</Style>
+              </Border>
+              <BackgroundColor>=IIF(Parameters!Execution.Value = ("CLONE|" &amp; Parameters!CustomReportID.Value &amp; "|" &amp; Parameters!CloneMode.Value &amp; "|" &amp; Parameters!StandardReportID.Value &amp; "|" &amp; Join(Parameters!SelectedItems.Value, ",")), "#EAF6F0", "#EAF1FA")</BackgroundColor>
+              <VerticalAlign>Middle</VerticalAlign>
+              <PaddingLeft>6pt</PaddingLeft>
+              <PaddingRight>6pt</PaddingRight>
+              <PaddingTop>3pt</PaddingTop>
+              <PaddingBottom>3pt</PaddingBottom>
+            </Style>
+          </Textbox>
+          <Textbox Name="txtUpdateSummary">
+            <rd:DefaultName>txtUpdateSummary</rd:DefaultName>
+            <CanGrow>true</CanGrow>
+            <KeepTogether>true</KeepTogether>
+            <Paragraphs>
+              <Paragraph>
+                <TextRuns>
+                  <TextRun>
+                    <Value>="Selected: " &amp; CStr(IIF(IsNothing(Sum(IIF(Fields!IsSelected.Value, 1, 0), "dsCloneResults")), 0, Sum(IIF(Fields!IsSelected.Value, 1, 0), "dsCloneResults"))) &amp; "   |   " &amp; IIF(Parameters!Execution.Value = ("CLONE|" &amp; Parameters!CustomReportID.Value &amp; "|" &amp; Parameters!CloneMode.Value &amp; "|" &amp; Parameters!StandardReportID.Value &amp; "|" &amp; Join(Parameters!SelectedItems.Value, ",")), "Cloned: " &amp; CStr(IIF(IsNothing(First(Fields!RowsCloned.Value, "dsCloneResults")), 0, First(Fields!RowsCloned.Value, "dsCloneResults"))), "Will clone: " &amp; CStr(IIF(IsNothing(Sum(Fields!SelectedReady.Value, "dsCloneResults")), 0, Sum(Fields!SelectedReady.Value, "dsCloneResults")))) &amp; "   |   Already on target: " &amp; CStr(IIF(IsNothing(Sum(Fields!SelectedExisting.Value, "dsCloneResults")), 0, Sum(Fields!SelectedExisting.Value, "dsCloneResults")))</Value>
+                    <Style>
+                      <FontStyle>Normal</FontStyle>
+                      <FontSize>8.5pt</FontSize>
+                      <FontWeight>Normal</FontWeight>
+                      <Color>#53647a</Color>
+                    </Style>
+                  </TextRun>
+                </TextRuns>
+                <Style>
+                  <TextAlign>Left</TextAlign>
+                </Style>
+              </Paragraph>
+            </Paragraphs>
+            <Top>1.76in</Top>
+            <Left>0.25in</Left>
+            <Height>0.28in</Height>
+            <Width>11.5in</Width>
+            <ZIndex>1</ZIndex>
+            <Visibility>
+              <Hidden>=Not (Parameters!CustomReportID.Value &lt;&gt; "NONE" And Parameters!CloneMode.Value &lt;&gt; "NONE" And Parameters!StandardReportID.Value &lt;&gt; "NONE")</Hidden>
+            </Visibility>
+            <Style>
+              <Border>
+                <Style>None</Style>
+              </Border>
+              <BackgroundColor>White</BackgroundColor>
+              <VerticalAlign>Middle</VerticalAlign>
+              <PaddingLeft>6pt</PaddingLeft>
+              <PaddingRight>6pt</PaddingRight>
+              <PaddingTop>3pt</PaddingTop>
+              <PaddingBottom>3pt</PaddingBottom>
+            </Style>
+          </Textbox>
+          <Textbox Name="txtReportMeta">
+            <rd:DefaultName>txtReportMeta</rd:DefaultName>
+            <CanGrow>true</CanGrow>
+            <KeepTogether>true</KeepTogether>
+            <Paragraphs>
+              <Paragraph>
+                <TextRuns>
+                  <TextRun>
+                    <Value>="Target: " &amp; Lookup(Parameters!CustomReportID.Value, Fields!Report_ID.Value, Fields!DisplayName.Value, "dsCustomReports") &amp; "   |   Source: " &amp; Lookup(Parameters!StandardReportID.Value, Fields!Report_ID.Value, Fields!DisplayName.Value, "dsStandardReports")</Value>
+                    <Style>
+                      <FontStyle>Normal</FontStyle>
+                      <FontSize>9pt</FontSize>
+                      <FontWeight>Bold</FontWeight>
+                      <Color>#172d4d</Color>
+                    </Style>
+                  </TextRun>
+                </TextRuns>
+                <Style>
+                  <TextAlign>Left</TextAlign>
+                </Style>
+              </Paragraph>
+            </Paragraphs>
+            <Top>0.88in</Top>
+            <Left>0.25in</Left>
+            <Height>0.32in</Height>
+            <Width>11.5in</Width>
+            <ZIndex>2</ZIndex>
+            <Visibility>
+              <Hidden>=Not (Parameters!CustomReportID.Value &lt;&gt; "NONE" And Parameters!CloneMode.Value &lt;&gt; "NONE" And Parameters!StandardReportID.Value &lt;&gt; "NONE")</Hidden>
+            </Visibility>
+            <Style>
+              <Border>
+                <Style>None</Style>
+              </Border>
+              <BackgroundColor>White</BackgroundColor>
+              <VerticalAlign>Middle</VerticalAlign>
+              <PaddingLeft>6pt</PaddingLeft>
+              <PaddingRight>6pt</PaddingRight>
+              <PaddingTop>3pt</PaddingTop>
+              <PaddingBottom>3pt</PaddingBottom>
+            </Style>
+          </Textbox>
+          <Textbox Name="txtSectionHeader">
+            <rd:DefaultName>txtSectionHeader</rd:DefaultName>
+            <CanGrow>true</CanGrow>
+            <KeepTogether>true</KeepTogether>
+            <Paragraphs>
+              <Paragraph>
+                <TextRuns>
+                  <TextRun>
+                    <Value>=Parameters!CloneMode.Value &amp; " available from the source report"</Value>
+                    <Style>
+                      <FontStyle>Normal</FontStyle>
+                      <FontWeight>Bold</FontWeight>
+                      <Color>#172d4d</Color>
+                    </Style>
+                  </TextRun>
+                </TextRuns>
+                <Style>
+                  <TextAlign>Left</TextAlign>
+                </Style>
+              </Paragraph>
+            </Paragraphs>
+            <Top>2.12in</Top>
+            <Left>0.25in</Left>
+            <Height>0.24in</Height>
+            <Width>11.5in</Width>
+            <ZIndex>3</ZIndex>
+            <Visibility>
+              <Hidden>=Not (Parameters!CustomReportID.Value &lt;&gt; "NONE" And Parameters!CloneMode.Value &lt;&gt; "NONE" And Parameters!StandardReportID.Value &lt;&gt; "NONE")</Hidden>
+            </Visibility>
+            <Style>
+              <Border>
+                <Style>None</Style>
+              </Border>
+              <BackgroundColor>White</BackgroundColor>
+              <VerticalAlign>Middle</VerticalAlign>
+              <PaddingRight>6pt</PaddingRight>
+            </Style>
+          </Textbox>
+          <Tablix Name="tblParameters">
+            <TablixBody>
+              <TablixColumns>
+                <TablixColumn>
+                  <Width>0.6in</Width>
+                </TablixColumn>
+                <TablixColumn>
+                  <Width>4.2in</Width>
+                </TablixColumn>
+                <TablixColumn>
+                  <Width>3.1in</Width>
+                </TablixColumn>
+                <TablixColumn>
+                  <Width>1.5in</Width>
+                </TablixColumn>
+                <TablixColumn>
+                  <Width>2.1in</Width>
+                </TablixColumn>
+              </TablixColumns>
+              <TablixRows>
+                <TablixRow>
+                  <Height>0.27in</Height>
+                  <TablixCells>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="hdr_Num">
+                          <rd:DefaultName>hdr_Num</rd:DefaultName>
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>#</Value>
+                                  <Style>
+                                    <FontStyle>Normal</FontStyle>
+                                    <FontSize>8.5pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                    <Color>#334b69</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Center</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <Style>
+                            <Border>
+                              <Style>None</Style>
+                            </Border>
+                            <BottomBorder>
+                              <Color>#e1e8f0</Color>
+                              <Style>Solid</Style>
+                              <Width>0.5pt</Width>
+                            </BottomBorder>
+                            <BackgroundColor>#edf2f8</BackgroundColor>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingLeft>6pt</PaddingLeft>
+                            <PaddingRight>6pt</PaddingRight>
+                            <PaddingTop>3pt</PaddingTop>
+                            <PaddingBottom>3pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="hdr_Label">
+                          <rd:DefaultName>hdr_Label</rd:DefaultName>
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>Name</Value>
+                                  <Style>
+                                    <FontStyle>Normal</FontStyle>
+                                    <FontSize>8.5pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                    <Color>#334b69</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Left</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <Style>
+                            <Border>
+                              <Style>None</Style>
+                            </Border>
+                            <BottomBorder>
+                              <Color>#e1e8f0</Color>
+                              <Style>Solid</Style>
+                              <Width>0.5pt</Width>
+                            </BottomBorder>
+                            <BackgroundColor>#edf2f8</BackgroundColor>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingLeft>6pt</PaddingLeft>
+                            <PaddingRight>6pt</PaddingRight>
+                            <PaddingTop>3pt</PaddingTop>
+                            <PaddingBottom>3pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="hdr_InternalName">
+                          <rd:DefaultName>hdr_InternalName</rd:DefaultName>
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>Source visibility</Value>
+                                  <Style>
+                                    <FontStyle>Normal</FontStyle>
+                                    <FontSize>8.5pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                    <Color>#334b69</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Left</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <Style>
+                            <Border>
+                              <Style>None</Style>
+                            </Border>
+                            <BottomBorder>
+                              <Color>#e1e8f0</Color>
+                              <Style>Solid</Style>
+                              <Width>0.5pt</Width>
+                            </BottomBorder>
+                            <BackgroundColor>#edf2f8</BackgroundColor>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingLeft>6pt</PaddingLeft>
+                            <PaddingRight>6pt</PaddingRight>
+                            <PaddingTop>3pt</PaddingTop>
+                            <PaddingBottom>3pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="hdr_Type">
+                          <rd:DefaultName>hdr_Type</rd:DefaultName>
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>Type</Value>
+                                  <Style>
+                                    <FontStyle>Normal</FontStyle>
+                                    <FontSize>8.5pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                    <Color>#334b69</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Center</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <Style>
+                            <Border>
+                              <Style>None</Style>
+                            </Border>
+                            <BottomBorder>
+                              <Color>#e1e8f0</Color>
+                              <Style>Solid</Style>
+                              <Width>0.5pt</Width>
+                            </BottomBorder>
+                            <BackgroundColor>#edf2f8</BackgroundColor>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingLeft>6pt</PaddingLeft>
+                            <PaddingRight>6pt</PaddingRight>
+                            <PaddingTop>3pt</PaddingTop>
+                            <PaddingBottom>3pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="hdr_Status">
+                          <rd:DefaultName>hdr_Status</rd:DefaultName>
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>Clone status</Value>
+                                  <Style>
+                                    <FontStyle>Normal</FontStyle>
+                                    <FontSize>8.5pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                    <Color>#334b69</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Center</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <Style>
+                            <Border>
+                              <Style>None</Style>
+                            </Border>
+                            <BottomBorder>
+                              <Color>#e1e8f0</Color>
+                              <Style>Solid</Style>
+                              <Width>0.5pt</Width>
+                            </BottomBorder>
+                            <BackgroundColor>#edf2f8</BackgroundColor>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingLeft>6pt</PaddingLeft>
+                            <PaddingRight>6pt</PaddingRight>
+                            <PaddingTop>3pt</PaddingTop>
+                            <PaddingBottom>3pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                  </TablixCells>
+                </TablixRow>
+                <TablixRow>
+                  <Height>0.27in</Height>
+                  <TablixCells>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="dat_Num">
+                          <rd:DefaultName>dat_Num</rd:DefaultName>
+                          <CanGrow>true</CanGrow>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Fields!SortOrder.Value</Value>
+                                  <Style>
+                                    <FontStyle>Normal</FontStyle>
+                                    <FontSize>8.5pt</FontSize>
+                                    <FontWeight>Normal</FontWeight>
+                                    <Color>#243247</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Center</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <Style>
+                            <Border>
+                              <Style>None</Style>
+                            </Border>
+                            <BottomBorder>
+                              <Color>#e1e8f0</Color>
+                              <Style>Solid</Style>
+                              <Width>0.5pt</Width>
+                            </BottomBorder>
+                            <BackgroundColor>=IIF(Fields!IsSelected.Value, "#EAF2FF", IIF(RowNumber(Nothing) Mod 2 = 0, "#F8FAFC", "White"))</BackgroundColor>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingLeft>6pt</PaddingLeft>
+                            <PaddingRight>6pt</PaddingRight>
+                            <PaddingTop>3pt</PaddingTop>
+                            <PaddingBottom>3pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="dat_Label">
+                          <rd:DefaultName>dat_Label</rd:DefaultName>
+                          <CanGrow>true</CanGrow>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Fields!ItemName.Value</Value>
+                                  <Style>
+                                    <FontStyle>Normal</FontStyle>
+                                    <FontSize>8.5pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                    <Color>#172d4d</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Left</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <Style>
+                            <Border>
+                              <Style>None</Style>
+                            </Border>
+                            <BottomBorder>
+                              <Color>#e1e8f0</Color>
+                              <Style>Solid</Style>
+                              <Width>0.5pt</Width>
+                            </BottomBorder>
+                            <BackgroundColor>=IIF(Fields!IsSelected.Value, "#EAF2FF", IIF(RowNumber(Nothing) Mod 2 = 0, "#F8FAFC", "White"))</BackgroundColor>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingLeft>6pt</PaddingLeft>
+                            <PaddingRight>6pt</PaddingRight>
+                            <PaddingTop>3pt</PaddingTop>
+                            <PaddingBottom>3pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="dat_InternalName">
+                          <rd:DefaultName>dat_InternalName</rd:DefaultName>
+                          <CanGrow>true</CanGrow>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Fields!SourceStatus.Value</Value>
+                                  <Style>
+                                    <FontStyle>Normal</FontStyle>
+                                    <FontSize>8.5pt</FontSize>
+                                    <FontWeight>Normal</FontWeight>
+                                    <Color>#243247</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Left</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <Style>
+                            <Border>
+                              <Style>None</Style>
+                            </Border>
+                            <BottomBorder>
+                              <Color>#e1e8f0</Color>
+                              <Style>Solid</Style>
+                              <Width>0.5pt</Width>
+                            </BottomBorder>
+                            <BackgroundColor>=IIF(Fields!IsSelected.Value, "#EAF2FF", IIF(RowNumber(Nothing) Mod 2 = 0, "#F8FAFC", "White"))</BackgroundColor>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingLeft>6pt</PaddingLeft>
+                            <PaddingRight>6pt</PaddingRight>
+                            <PaddingTop>3pt</PaddingTop>
+                            <PaddingBottom>3pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="dat_Type">
+                          <rd:DefaultName>dat_Type</rd:DefaultName>
+                          <CanGrow>true</CanGrow>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Fields!ItemType.Value</Value>
+                                  <Style>
+                                    <FontStyle>Normal</FontStyle>
+                                    <FontSize>8.5pt</FontSize>
+                                    <FontWeight>Normal</FontWeight>
+                                    <Color>#243247</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Center</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <Style>
+                            <Border>
+                              <Style>None</Style>
+                            </Border>
+                            <BottomBorder>
+                              <Color>#e1e8f0</Color>
+                              <Style>Solid</Style>
+                              <Width>0.5pt</Width>
+                            </BottomBorder>
+                            <BackgroundColor>=IIF(Fields!IsSelected.Value, "#EAF2FF", IIF(RowNumber(Nothing) Mod 2 = 0, "#F8FAFC", "White"))</BackgroundColor>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingLeft>6pt</PaddingLeft>
+                            <PaddingRight>6pt</PaddingRight>
+                            <PaddingTop>3pt</PaddingTop>
+                            <PaddingBottom>3pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="dat_Status">
+                          <rd:DefaultName>dat_Status</rd:DefaultName>
+                          <CanGrow>true</CanGrow>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Fields!CloneStatus.Value</Value>
+                                  <Style>
+                                    <FontStyle>Normal</FontStyle>
+                                    <FontSize>8.5pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                    <Color>=Switch(Fields!CloneStatus.Value = "CLONED", "#176546", Fields!CloneStatus.Value = "ALREADY EXISTS", "#865A12", True, "#24415F")</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Center</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <Style>
+                            <Border>
+                              <Style>None</Style>
+                            </Border>
+                            <BackgroundColor>=Switch(Fields!CloneStatus.Value = "CLONED", "#EAF6F0", Fields!CloneStatus.Value = "ALREADY EXISTS", "#FFF5E5", True, "#EAF1FA")</BackgroundColor>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingLeft>6pt</PaddingLeft>
+                            <PaddingRight>6pt</PaddingRight>
+                            <PaddingTop>3pt</PaddingTop>
+                            <PaddingBottom>3pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                  </TablixCells>
+                </TablixRow>
+              </TablixRows>
+            </TablixBody>
+            <TablixColumnHierarchy>
+              <TablixMembers>
+                <TablixMember />
+                <TablixMember />
+                <TablixMember />
+                <TablixMember />
+                <TablixMember />
+              </TablixMembers>
+            </TablixColumnHierarchy>
+            <TablixRowHierarchy>
+              <TablixMembers>
+                <TablixMember>
+                  <KeepWithGroup>After</KeepWithGroup>
+                  <RepeatOnNewPage>true</RepeatOnNewPage>
+                </TablixMember>
+                <TablixMember>
+                  <Group Name="tblParametersDetails" />
+                  <DataElementName>Detail</DataElementName>
+                  <DataElementOutput>Output</DataElementOutput>
+                </TablixMember>
+              </TablixMembers>
+            </TablixRowHierarchy>
+            <NoRowsMessage>No source items. Select the standard report, custom report, and Parameters or Filters.</NoRowsMessage>
+            <DataSetName>dsCloneResults</DataSetName>
+            <Top>2.44in</Top>
+            <Left>0.25in</Left>
+            <Height>0.54in</Height>
+            <Width>11.5in</Width>
+            <ZIndex>4</ZIndex>
+            <Visibility>
+              <Hidden>=Not (Parameters!CustomReportID.Value &lt;&gt; "NONE" And Parameters!CloneMode.Value &lt;&gt; "NONE" And Parameters!StandardReportID.Value &lt;&gt; "NONE")</Hidden>
+            </Visibility>
+            <Style>
+              <Border>
+                <Style>None</Style>
+              </Border>
+            </Style>
+          </Tablix>
+          <Textbox Name="txtQuickGuide">
+            <rd:DefaultName>txtQuickGuide</rd:DefaultName>
+            <CanGrow>true</CanGrow>
+            <KeepTogether>true</KeepTogether>
+            <Paragraphs>
+              <Paragraph>
+                <TextRuns>
+                  <TextRun>
+                    <Value>Select a standard report, a custom report, and Parameters or Filters. Select items from the dropdown, then preview or clone.</Value>
+                    <Style>
+                      <FontStyle>Normal</FontStyle>
+                      <FontSize>8pt</FontSize>
+                      <FontWeight>Normal</FontWeight>
+                      <Color>#334b69</Color>
+                    </Style>
+                  </TextRun>
+                </TextRuns>
+                <Style>
+                  <TextAlign>Left</TextAlign>
+                </Style>
+              </Paragraph>
+            </Paragraphs>
+            <Top>0.08in</Top>
+            <Left>0.25in</Left>
+            <Height>0.28in</Height>
+            <Width>11.5in</Width>
+            <ZIndex>5</ZIndex>
+            <Style>
+              <Border>
+                <Style>None</Style>
+              </Border>
+              <BackgroundColor>#f1f5fa</BackgroundColor>
+              <VerticalAlign>Middle</VerticalAlign>
+              <PaddingLeft>6pt</PaddingLeft>
+              <PaddingRight>6pt</PaddingRight>
+              <PaddingTop>3pt</PaddingTop>
+              <PaddingBottom>3pt</PaddingBottom>
+            </Style>
+          </Textbox>
+          <Textbox Name="txtLegend">
+            <rd:DefaultName>txtLegend</rd:DefaultName>
+            <CanGrow>true</CanGrow>
+            <KeepTogether>true</KeepTogether>
+            <Paragraphs>
+              <Paragraph>
+                <TextRuns>
+                  <TextRun>
+                    <Value>Parameters include their own dropdown values; filters retain their source configuration.</Value>
+                    <Style>
+                      <FontStyle>Normal</FontStyle>
+                      <FontSize>8pt</FontSize>
+                      <FontWeight>Normal</FontWeight>
+                      <Color>#53647a</Color>
+                    </Style>
+                  </TextRun>
+                </TextRuns>
+                <Style>
+                  <TextAlign>Left</TextAlign>
+                </Style>
+              </Paragraph>
+            </Paragraphs>
+            <Top>3.1in</Top>
+            <Left>0.25in</Left>
+            <Height>0.35in</Height>
+            <Width>11.5in</Width>
+            <ZIndex>6</ZIndex>
+            <Style>
+              <Border>
+                <Style>None</Style>
+              </Border>
+              <BackgroundColor>White</BackgroundColor>
+              <VerticalAlign>Middle</VerticalAlign>
+              <PaddingLeft>6pt</PaddingLeft>
+              <PaddingRight>6pt</PaddingRight>
+              <PaddingTop>3pt</PaddingTop>
+              <PaddingBottom>3pt</PaddingBottom>
+            </Style>
+          </Textbox>
+          <Textbox Name="txtTotalCount">
+            <rd:DefaultName>txtTotalCount</rd:DefaultName>
+            <CanGrow>true</CanGrow>
+            <KeepTogether>true</KeepTogether>
+            <Paragraphs>
+              <Paragraph>
+                <TextRuns>
+                  <TextRun>
+                    <Value>="SOURCE ITEMS   " &amp; CStr(CountRows("dsCloneResults"))</Value>
+                    <Style>
+                      <FontStyle>Normal</FontStyle>
+                      <FontSize>10.5pt</FontSize>
+                      <FontWeight>Bold</FontWeight>
+                      <Color>#172d4d</Color>
+                    </Style>
+                  </TextRun>
+                </TextRuns>
+                <Style>
+                  <TextAlign>Left</TextAlign>
+                </Style>
+              </Paragraph>
+            </Paragraphs>
+            <Top>1.25in</Top>
+            <Left>0.25in</Left>
+            <Height>0.38in</Height>
+            <Width>3.7in</Width>
+            <ZIndex>7</ZIndex>
+            <Visibility>
+              <Hidden>=Not (Parameters!CustomReportID.Value &lt;&gt; "NONE" And Parameters!CloneMode.Value &lt;&gt; "NONE" And Parameters!StandardReportID.Value &lt;&gt; "NONE")</Hidden>
+            </Visibility>
+            <Style>
+              <Border>
+                <Style>None</Style>
+              </Border>
+              <BackgroundColor>#f1f5fa</BackgroundColor>
+              <VerticalAlign>Middle</VerticalAlign>
+              <PaddingLeft>6pt</PaddingLeft>
+              <PaddingRight>6pt</PaddingRight>
+              <PaddingTop>3pt</PaddingTop>
+              <PaddingBottom>3pt</PaddingBottom>
+            </Style>
+          </Textbox>
+          <Textbox Name="txtVisibleCount">
+            <rd:DefaultName>txtVisibleCount</rd:DefaultName>
+            <CanGrow>true</CanGrow>
+            <KeepTogether>true</KeepTogether>
+            <Paragraphs>
+              <Paragraph>
+                <TextRuns>
+                  <TextRun>
+                    <Value>="READY TO CLONE   " &amp; CStr(IIF(IsNothing(Sum(IIF(Fields!CloneStatus.Value = "READY TO CLONE", 1, 0), "dsCloneResults")), 0, Sum(IIF(Fields!CloneStatus.Value = "READY TO CLONE", 1, 0), "dsCloneResults")))</Value>
+                    <Style>
+                      <FontStyle>Normal</FontStyle>
+                      <FontSize>10.5pt</FontSize>
+                      <FontWeight>Bold</FontWeight>
+                      <Color>#176546</Color>
+                    </Style>
+                  </TextRun>
+                </TextRuns>
+                <Style>
+                  <TextAlign>Left</TextAlign>
+                </Style>
+              </Paragraph>
+            </Paragraphs>
+            <Top>1.25in</Top>
+            <Left>4.15in</Left>
+            <Height>0.38in</Height>
+            <Width>3.7in</Width>
+            <ZIndex>8</ZIndex>
+            <Visibility>
+              <Hidden>=Not (Parameters!CustomReportID.Value &lt;&gt; "NONE" And Parameters!CloneMode.Value &lt;&gt; "NONE" And Parameters!StandardReportID.Value &lt;&gt; "NONE")</Hidden>
+            </Visibility>
+            <Style>
+              <Border>
+                <Style>None</Style>
+              </Border>
+              <BackgroundColor>#eaf6f0</BackgroundColor>
+              <VerticalAlign>Middle</VerticalAlign>
+              <PaddingLeft>6pt</PaddingLeft>
+              <PaddingRight>6pt</PaddingRight>
+              <PaddingTop>3pt</PaddingTop>
+              <PaddingBottom>3pt</PaddingBottom>
+            </Style>
+          </Textbox>
+          <Textbox Name="txtHiddenCount">
+            <rd:DefaultName>txtHiddenCount</rd:DefaultName>
+            <CanGrow>true</CanGrow>
+            <KeepTogether>true</KeepTogether>
+            <Paragraphs>
+              <Paragraph>
+                <TextRuns>
+                  <TextRun>
+                    <Value>="SELECTED   " &amp; CStr(IIF(IsNothing(Sum(IIF(Fields!IsSelected.Value, 1, 0), "dsCloneResults")), 0, Sum(IIF(Fields!IsSelected.Value, 1, 0), "dsCloneResults")))</Value>
+                    <Style>
+                      <FontStyle>Normal</FontStyle>
+                      <FontSize>10.5pt</FontSize>
+                      <FontWeight>Bold</FontWeight>
+                      <Color>#865a12</Color>
+                    </Style>
+                  </TextRun>
+                </TextRuns>
+                <Style>
+                  <TextAlign>Left</TextAlign>
+                </Style>
+              </Paragraph>
+            </Paragraphs>
+            <Top>1.25in</Top>
+            <Left>8.05in</Left>
+            <Height>0.38in</Height>
+            <Width>3.7in</Width>
+            <ZIndex>9</ZIndex>
+            <Visibility>
+              <Hidden>=Not (Parameters!CustomReportID.Value &lt;&gt; "NONE" And Parameters!CloneMode.Value &lt;&gt; "NONE" And Parameters!StandardReportID.Value &lt;&gt; "NONE")</Hidden>
+            </Visibility>
+            <Style>
+              <Border>
+                <Style>None</Style>
+              </Border>
+              <BackgroundColor>#fff5e5</BackgroundColor>
+              <VerticalAlign>Middle</VerticalAlign>
+              <PaddingLeft>6pt</PaddingLeft>
+              <PaddingRight>6pt</PaddingRight>
+              <PaddingTop>3pt</PaddingTop>
+              <PaddingBottom>3pt</PaddingBottom>
+            </Style>
+          </Textbox>
+        </ReportItems>
+        <Height>3.55in</Height>
+        <Style>
+          <Border>
+            <Style>None</Style>
+          </Border>
+        </Style>
+      </Body>
+      <Width>12in</Width>
+      <Page>
+        <PageHeader>
+          <Height>0.55in</Height>
+          <PrintOnFirstPage>true</PrintOnFirstPage>
+          <PrintOnLastPage>true</PrintOnLastPage>
+          <ReportItems>
+            <Textbox Name="txtReportTitle">
+              <rd:DefaultName>txtReportTitle</rd:DefaultName>
+              <CanGrow>true</CanGrow>
+              <KeepTogether>true</KeepTogether>
+              <Paragraphs>
+                <Paragraph>
+                  <TextRuns>
+                    <TextRun>
+                      <Value>Parameter &amp; Filter Clone Manager</Value>
+                      <Style>
+                        <FontStyle>Normal</FontStyle>
+                        <FontSize>16pt</FontSize>
+                        <FontWeight>Bold</FontWeight>
+                        <Color>White</Color>
+                      </Style>
+                    </TextRun>
+                  </TextRuns>
+                  <Style>
+                    <TextAlign>Center</TextAlign>
+                  </Style>
+                </Paragraph>
+              </Paragraphs>
+              <Top>0in</Top>
+              <Left>0in</Left>
+              <Height>0.48in</Height>
+              <Width>12in</Width>
+              <Style>
+                <Border>
+                  <Style>None</Style>
+                </Border>
+                <BackgroundColor>#172d4d</BackgroundColor>
+                <VerticalAlign>Middle</VerticalAlign>
+                <PaddingLeft>6pt</PaddingLeft>
+                <PaddingRight>6pt</PaddingRight>
+                <PaddingTop>3pt</PaddingTop>
+                <PaddingBottom>3pt</PaddingBottom>
+              </Style>
+            </Textbox>
+          </ReportItems>
+          <Style>
+            <Border>
+              <Style>None</Style>
+            </Border>
+          </Style>
+        </PageHeader>
+        <PageHeight>8.5in</PageHeight>
+        <PageWidth>12in</PageWidth>
+        <InteractiveHeight>5.8in</InteractiveHeight>
+        <InteractiveWidth>11in</InteractiveWidth>
+        <LeftMargin>0in</LeftMargin>
+        <RightMargin>0in</RightMargin>
+        <TopMargin>0in</TopMargin>
+        <BottomMargin>0in</BottomMargin>
+        <Style>
+          <BackgroundColor>White</BackgroundColor>
+        </Style>
+      </Page>
+    </ReportSection>
+  </ReportSections>
+  <ReportParameters>
+    <ReportParameter Name="pConnectionString">
+      <DataType>String</DataType>
+      <DefaultValue>
+        <Values>
+          <Value>=""</Value>
+        </Values>
+      </DefaultValue>
+      <Prompt>pConnectionString</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pReportName">
+      <DataType>String</DataType>
+      <DefaultValue>
+        <Values>
+          <Value>="Report Parameter and Filter Clone Manager"</Value>
+        </Values>
+      </DefaultValue>
+      <Prompt>pReportName</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="StandardReportID">
+      <DataType>String</DataType>
+      <DefaultValue>
+        <Values>
+          <Value>NONE</Value>
+        </Values>
+      </DefaultValue>
+      <Prompt>1. Standard report</Prompt>
+      <ValidValues>
+        <DataSetReference>
+          <DataSetName>dsStandardReports</DataSetName>
+          <ValueField>Report_ID</ValueField>
+          <LabelField>DisplayName</LabelField>
+        </DataSetReference>
+      </ValidValues>
+    </ReportParameter>
+    <ReportParameter Name="CustomReportID">
+      <DataType>String</DataType>
+      <DefaultValue>
+        <Values>
+          <Value>NONE</Value>
+        </Values>
+      </DefaultValue>
+      <Prompt>2. Custom report</Prompt>
+      <ValidValues>
+        <DataSetReference>
+          <DataSetName>dsCustomReports</DataSetName>
+          <ValueField>Report_ID</ValueField>
+          <LabelField>DisplayName</LabelField>
+        </DataSetReference>
+      </ValidValues>
+    </ReportParameter>
+    <ReportParameter Name="CloneMode">
+      <DataType>String</DataType>
+      <DefaultValue>
+        <Values>
+          <Value>NONE</Value>
+        </Values>
+      </DefaultValue>
+      <Prompt>3. Parameters / Filters</Prompt>
+      <ValidValues>
+        <ParameterValues>
+          <ParameterValue>
+            <Value>NONE</Value>
+            <Label>-- Select Parameters or Filters --</Label>
+          </ParameterValue>
+          <ParameterValue>
+            <Value>Parameters</Value>
+            <Label>Parameters</Label>
+          </ParameterValue>
+          <ParameterValue>
+            <Value>Filters</Value>
+            <Label>Filters</Label>
+          </ParameterValue>
+        </ParameterValues>
+      </ValidValues>
+    </ReportParameter>
+    <ReportParameter Name="SelectedItems">
+      <DataType>String</DataType>
+      <DefaultValue>
+        <Values>
+          <Value>NONE</Value>
+        </Values>
+      </DefaultValue>
+      <Prompt>4. Select items to clone</Prompt>
+      <ValidValues>
+        <DataSetReference>
+          <DataSetName>dsCloneItems</DataSetName>
+          <ValueField>ItemID</ValueField>
+          <LabelField>SelectionLabel</LabelField>
+        </DataSetReference>
+      </ValidValues>
+      <MultiValue>true</MultiValue>
+    </ReportParameter>
+    <ReportParameter Name="Execution">
+      <DataType>String</DataType>
+      <DefaultValue>
+        <Values>
+          <Value>PREVIEW</Value>
+        </Values>
+      </DefaultValue>
+      <Prompt>5. Preview / Clone</Prompt>
+      <ValidValues>
+        <DataSetReference>
+          <DataSetName>dsExecutionOptions</DataSetName>
+          <ValueField>ExecutionValue</ValueField>
+          <LabelField>ExecutionLabel</LabelField>
+        </DataSetReference>
+      </ValidValues>
+    </ReportParameter>
+  </ReportParameters>
+  <ReportParametersLayout>
+    <GridLayoutDefinition>
+      <NumberOfColumns>1</NumberOfColumns>
+      <NumberOfRows>7</NumberOfRows>
+      <CellDefinitions>
+        <CellDefinition>
+          <ColumnIndex>0</ColumnIndex>
+          <RowIndex>0</RowIndex>
+          <ParameterName>pConnectionString</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>0</ColumnIndex>
+          <RowIndex>1</RowIndex>
+          <ParameterName>pReportName</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>0</ColumnIndex>
+          <RowIndex>2</RowIndex>
+          <ParameterName>StandardReportID</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>0</ColumnIndex>
+          <RowIndex>3</RowIndex>
+          <ParameterName>CustomReportID</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>0</ColumnIndex>
+          <RowIndex>4</RowIndex>
+          <ParameterName>CloneMode</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>0</ColumnIndex>
+          <RowIndex>5</RowIndex>
+          <ParameterName>SelectedItems</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>0</ColumnIndex>
+          <RowIndex>6</RowIndex>
+          <ParameterName>Execution</ParameterName>
+        </CellDefinition>
+      </CellDefinitions>
+    </GridLayoutDefinition>
+  </ReportParametersLayout>
+  <Language>en-US</Language>
+  <Variables>
+    <Variable Name="HeaderLineColor">
+      <Value>#dde1ea</Value>
+    </Variable>
+    <Variable Name="DetailLineColor">
+      <Value>#e8ebf1</Value>
+    </Variable>
+  </Variables>
+  <ConsumeContainerWhitespace>true</ConsumeContainerWhitespace>
+</Report>

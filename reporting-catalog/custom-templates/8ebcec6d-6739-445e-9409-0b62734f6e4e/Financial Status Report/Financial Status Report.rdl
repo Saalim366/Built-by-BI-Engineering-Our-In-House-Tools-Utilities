@@ -1,0 +1,3123 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Report xmlns="http://schemas.microsoft.com/sqlserver/reporting/2016/01/reportdefinition" xmlns:rd="http://schemas.microsoft.com/SQLServer/reporting/reportdesigner">
+  <AutoRefresh>0</AutoRefresh>
+  <DataSources>
+    <DataSource Name="BQE_GlobalDataSource">
+      <ConnectionProperties>
+        <DataProvider>SQL</DataProvider>
+        <ConnectString>=Parameters!pConnectionString.Value</ConnectString>
+        <IntegratedSecurity>true</IntegratedSecurity>
+      </ConnectionProperties>
+      <rd:SecurityType>Integrated</rd:SecurityType>
+      <rd:DataSourceID>04e4af47-843a-4855-bcf6-7290429dddcb</rd:DataSourceID>
+    </DataSource>
+  </DataSources>
+  <DataSets>
+    <DataSet Name="BQE_DS_BalanceSheetAccural">
+      <Query>
+        <DataSourceName>BQE_GlobalDataSource</DataSourceName>
+        <QueryParameters>
+          <QueryParameter Name="@pAsofDate">
+            <Value>=Parameters!pAsofDate.Value</Value>
+            <rd:UserDefined>true</rd:UserDefined>
+          </QueryParameter>
+        </QueryParameters>
+        <CommandText>="DECLARE @pRetainerAccount_ID uniqueidentifier =(SELECT UPPER(ISNULL(GS.Value,GS.DefaultValue)) FROM GlobalSetting GS WHERE GS.Name = 'AP_SYSTEM_DEFAULT_ACC_RETAINERANDLIABILITYACCOUNT'); DECLARE @pStartDate date = DATEADD(yy, DATEDIFF(yy, 0, @pAsofDate), 0); DECLARE @pAsofDatePY date = DATEADD(yy,-1,@pAsofDate); DECLARE @pStartDatePY DATE = DATEADD(yy,-1,@pStartDate); WITH ACCT_CF_CTE1 AS( SELECT DISTINCT CFMD.Entity_ID, MAX(CFMD.FieldValue) AS FieldValue FROM CustomFieldModelData CFMD INNER JOIN AccountList ACL ON CFMD.Entity_ID = ACL.AccountList_ID INNER JOIN CustomFieldModelStructure CFMS ON CFMD.CustomFieldModelStructure_ID = CFMS.CustomFieldModelStructure_ID INNER JOIN CustomField CF ON CFMS.CustomField_ID = CF.CustomField_ID WHERE CF.Caption = 'Line Of Credit' AND TRY_CAST(CFMD.FieldValue AS uniqueidentifier) IS NOT NULL GROUP BY CFMD.Entity_ID ORDER BY CFMD.Entity_ID OFFSET 0 ROWS), ACCT_CF_CTE2 AS ( SELECT DISTINCT ACCT_CF_CTE1.Entity_ID, CLDD1.Description FROM ACCT_CF_CTE1 INNER JOIN CustomddListDetail CLDD1 ON ACCT_CF_CTE1.FieldValue = CLDD1.CustomddListDetail_ID ORDER BY ACCT_CF_CTE1.Entity_ID OFFSET 0 ROWS) SELECT * FROM ( SELECT AccountingDetail.AccountList_ID AS AccountList_ID, AL2.AccountID AS AccountID, AL2.AccountName AS AccountName, AL2.IsActive AS IsActive, AccountTypeList.AccountTypeID AS AccountTypeID, AccountTypeList.AccountTypeName AS AccountTypeName, 'Accrual' AS AccountingBasis, 'Current' AS FilterPeriod, SUM(AccountingDetail.Amount * AccountingDetail.LineBalanceMultiplier) AS Amount, @pStartDate AS StartDate, @pAsofDate AS AsOfDate, @pStartDatePY AS StartDatePY, @pAsofDatePY AS AsofDatePY, ( CASE WHEN AccountTypeList.AccountTypeID = 2 THEN 1 WHEN AccountingDetail.AccountList_ID = @pRetainerAccount_ID THEN 2 WHEN MAX(ISNULL(ACCT_CF_CTE2.Description,'NO')) = 'YES' THEN 3 WHEN AccountTypeList.AccountTypeID = 1 THEN 4 ELSE 9 END ) AS Grouper01, ( CASE WHEN AccountTypeList.AccountTypeID = 2 AND UPPER(AL2.AccountName) LIKE '%CHECK%' THEN 1 WHEN AccountTypeList.AccountTypeID = 2 AND UPPER(AL2.AccountName) LIKE '%SAVING%' THEN 2 ELSE 9 END ) AS Grouper02, MAX(ISNULL(ACCT_CF_CTE2.Description,'NO')) AS IsLineOfCredit FROM Accounting WITH(NOLOCK) INNER JOIN AccountingDetail WITH(NOLOCK) ON Accounting.Accounting_ID = AccountingDetail.Accounting_ID INNER JOIN AccountList AS AL2 WITH(NOLOCK) ON AccountingDetail.AccountList_ID = AL2.AccountList_ID INNER JOIN AccountTypeList WITH(NOLOCK) ON AL2.AccountTypeList_ID = AccountTypeList.AccountTypeList_ID INNER JOIN Company WITH(NOLOCK) ON 1 = 1 LEFT JOIN ACCT_CF_CTE2 WITH(NOLOCK) ON AccountingDetail.AccountList_ID = ACCT_CF_CTE2.Entity_ID WHERE 1 = 1 AND Accounting.TransactionDate &lt;= @pAsofDate AND AccountTypeList.AccountTypeID NOT IN (3, 6, 8, 14, 15) GROUP BY AccountingDetail.AccountList_ID, AL2.AccountID, AL2.AccountName, AL2.IsActive, AccountTypeList.AccountTypeID, AccountTypeList.AccountTypeName HAVING AL2.IsActive = 1 OR ROUND(SUM(AccountingDetail.Amount * AccountingDetail.LineBalanceMultiplier),2) &lt;&gt; 0 UNION ALL SELECT NEWID() AS AccountList_ID, 'XXXX1' AS AccountID, 'Net Income' AS AccountName, 1 AS IsActive, 0 AS AccountTypeID, 'NetIncome' AS AccountTypeName, 'Cash' AS AccountingBasis, 'Current' AS FilterPeriod, ROUND(SUM(IIF(AccountTypeList.AccountTypeID IN (8,15), ADCB.Amount, 0-ADCB.Amount)),2) AS Amount, @pStartDate AS StartDate, @pAsofDate AS AsOfDate, @pStartDatePY AS StartDatePY, @pAsofDatePY AS AsofDatePY, 5 AS Grouper01, 9 AS Grouper02, 'NO' AS IsLineOfCredit FROM Accounting AS Accounting_1 WITH (NOLOCK) INNER JOIN AccountingDetail AS AccountingDetail WITH (NOLOCK) ON Accounting_1.Accounting_ID = AccountingDetail.Accounting_ID INNER JOIN AccountingDetail AS AD2 WITH (NOLOCK) ON Accounting_1.Accounting_ID = AD2.Accounting_ID AND AD2.IsParent = 1 INNER JOIN AccountingDetailCashBasis AS ADCB WITH (NOLOCK) ON AccountingDetail.AccountingDetail_ID = ADCB.AccountingDetail_ID INNER JOIN Accounting AS Accounting WITH (NOLOCK) ON ADCB.Accounting_ID = Accounting.Accounting_ID INNER JOIN AccountList AS AL2 WITH (NOLOCK) ON AccountingDetail.AccountList_ID = AL2.AccountList_ID INNER JOIN AccountList AS AccountList_1 WITH (NOLOCK) ON AD2.AccountList_ID = AccountList_1.AccountList_ID INNER JOIN AccountTypeList AS AccountTypeList WITH (NOLOCK) ON AL2.AccountTypeList_ID = AccountTypeList.AccountTypeList_ID INNER JOIN TransactionTypeList AS TransactionTypeList WITH (NOLOCK) ON AccountingDetail.TransactionType = TransactionTypeList.TransactionType WHERE 1 = 1 AND AccountTypeList.AccountTypeID IN (3, 6, 8, 14, 15) AND Accounting.TransactionDate &gt;= @pStartDate AND Accounting.TransactionDate &lt;= @pAsofDate UNION ALL SELECT NEWID() AS AccountList_ID, 'XXXX2' AS AccountID, 'Net Income' AS AccountName, 1 AS IsActive, 0 AS AccountTypeID, 'NetIncome' AS AccountTypeName, 'Cash' AS AccountingBasis, 'Prior' AS FilterPeriod, ROUND(SUM(IIF(AccountTypeList.AccountTypeID IN (8,15), ADCB.Amount, 0-ADCB.Amount)),2) AS Amount, @pStartDate AS StartDate, @pAsofDate AS AsOfDate, @pStartDatePY AS StartDatePY, @pAsofDatePY AS AsofDatePY, 5 AS Grouper01, 9 AS Grouper02, 'NO' AS IsLineOfCredit FROM Accounting AS Accounting_1 WITH (NOLOCK) INNER JOIN AccountingDetail AS AccountingDetail WITH (NOLOCK) ON Accounting_1.Accounting_ID = AccountingDetail.Accounting_ID INNER JOIN AccountingDetail AS AD2 WITH (NOLOCK) ON Accounting_1.Accounting_ID = AD2.Accounting_ID AND AD2.IsParent = 1 INNER JOIN AccountingDetailCashBasis AS ADCB WITH (NOLOCK) ON AccountingDetail.AccountingDetail_ID = ADCB.AccountingDetail_ID INNER JOIN Accounting AS Accounting WITH (NOLOCK) ON ADCB.Accounting_ID = Accounting.Accounting_ID INNER JOIN AccountList AS AL2 WITH (NOLOCK) ON AccountingDetail.AccountList_ID = AL2.AccountList_ID INNER JOIN AccountList AS AccountList_1 WITH (NOLOCK) ON AD2.AccountList_ID = AccountList_1.AccountList_ID INNER JOIN AccountTypeList AS AccountTypeList WITH (NOLOCK) ON AL2.AccountTypeList_ID = AccountTypeList.AccountTypeList_ID INNER JOIN TransactionTypeList AS TransactionTypeList WITH (NOLOCK) ON AccountingDetail.TransactionType = TransactionTypeList.TransactionType WHERE 1 = 1 AND AccountTypeList.AccountTypeID IN (3, 6, 8, 14, 15) AND Accounting.TransactionDate &gt;= @pStartDatePY AND Accounting.TransactionDate &lt;= @pAsofDatePY UNION ALL SELECT NEWID() AS AccountList_ID, 'XXXX5' AS AccountID, 'Equity' AS AccountName, 1 AS IsActive, 0 AS AccountTypeID, 'Equity' AS AccountTypeName, 'Accrual' AS AccountingBasis, 'Current' AS FilterPeriod, SUM(AccountingDetail.Amount * AccountingDetail.LineBalanceMultiplier) AS Amount, @pStartDate AS StartDate, @pAsofDate AS AsOfDate, @pStartDatePY AS StartDatePY, @pAsofDatePY AS AsofDatePY, 7 AS Grouper01, 9 AS Grouper02, 'NO' AS IsLineOfCredit FROM Accounting WITH(NOLOCK) INNER JOIN AccountingDetail WITH(NOLOCK) ON Accounting.Accounting_ID = AccountingDetail.Accounting_ID INNER JOIN AccountList AS AL2 WITH(NOLOCK) ON AccountingDetail.AccountList_ID = AL2.AccountList_ID INNER JOIN AccountTypeList WITH(NOLOCK) ON AL2.AccountTypeList_ID = AccountTypeList.AccountTypeList_ID INNER JOIN Company WITH(NOLOCK) ON 1 = 1 LEFT JOIN ACCT_CF_CTE2 WITH(NOLOCK) ON AccountingDetail.AccountList_ID = ACCT_CF_CTE2.Entity_ID WHERE 1 = 1 AND Accounting.TransactionDate &lt;= @pAsofDate AND AccountTypeList.AccountTypeID = 5 AND AL2.AccountID &lt;&gt; '3900' UNION ALL SELECT NEWID() AS AccountList_ID, 'XXXX6' AS AccountID, 'Equity' AS AccountName, 1 AS IsActive, 0 AS AccountTypeID, 'Equity' AS AccountTypeName, 'Cash' AS AccountingBasis, 'Current' AS FilterPeriod, ROUND(SUM(ADCB.Amount),2) AS Amount, @pStartDate AS StartDate, @pAsofDate AS AsOfDate, @pStartDatePY AS StartDatePY, @pAsofDatePY AS AsofDatePY, 8 AS Grouper01, 9 AS Grouper02, 'NO' AS IsLineOfCredit FROM Accounting AS Accounting_1 WITH (NOLOCK) INNER JOIN AccountingDetail AS AccountingDetail WITH (NOLOCK) ON Accounting_1.Accounting_ID = AccountingDetail.Accounting_ID INNER JOIN AccountingDetail AS AD2 WITH (NOLOCK) ON Accounting_1.Accounting_ID = AD2.Accounting_ID AND AD2.IsParent = 1 INNER JOIN AccountingDetailCashBasis AS ADCB WITH (NOLOCK) ON AccountingDetail.AccountingDetail_ID = ADCB.AccountingDetail_ID INNER JOIN Accounting AS Accounting WITH (NOLOCK) ON ADCB.Accounting_ID = Accounting.Accounting_ID INNER JOIN AccountList AS AL2 WITH (NOLOCK) ON AccountingDetail.AccountList_ID = AL2.AccountList_ID INNER JOIN AccountList AS AccountList_1 WITH (NOLOCK) ON AD2.AccountList_ID = AccountList_1.AccountList_ID INNER JOIN AccountTypeList AS AccountTypeList WITH (NOLOCK) ON AL2.AccountTypeList_ID = AccountTypeList.AccountTypeList_ID INNER JOIN TransactionTypeList AS TransactionTypeList WITH (NOLOCK) ON AccountingDetail.TransactionType = TransactionTypeList.TransactionType WHERE 1 = 1 AND Accounting.TransactionDate &lt;= @pAsofDate AND AccountTypeList.AccountTypeID = 5 AND AL2.AccountID &lt;&gt; '3900' UNION ALL SELECT NEWID() AS AccountList_ID, 'XXXX5' AS AccountID, 'Retained Earnings' AS AccountName, 1 AS IsActive, 0 AS AccountTypeID, 'RetainedEarnings' AS AccountTypeName, 'Accrual' AS AccountingBasis, 'Current' AS FilterPeriod, ROUND(SUM(CASE WHEN Accounting.TransactionDate &gt;= @pStartDate THEN 0 WHEN ISNULL(AccountingDetail.IsDebit, 0) = 0 THEN AccountingDetail.Amount ELSE 0 - AccountingDetail.Amount END),2) + ROUND(SUM(CASE WHEN Accounting.TransactionDate &lt; @pStartDate OR AL2.AccountID &lt;&gt; '3900' THEN 0 WHEN ISNULL(AccountingDetail.IsDebit, 0) = 0 THEN AccountingDetail.Amount ELSE 0 - AccountingDetail.Amount END),2) AS Amount, @pStartDate AS StartDate, @pAsofDate AS AsOfDate, @pStartDatePY AS StartDatePY, @pAsofDatePY AS AsofDatePY, 7 AS Grouper01, 9 AS Grouper02, 'NO' AS IsLineOfCredit FROM Accounting WITH(NOLOCK) INNER JOIN AccountingDetail WITH(NOLOCK) ON Accounting.Accounting_ID = AccountingDetail.Accounting_ID INNER JOIN AccountList AS AL2 WITH(NOLOCK) ON AccountingDetail.AccountList_ID = AL2.AccountList_ID INNER JOIN AccountTypeList WITH(NOLOCK) ON AL2.AccountTypeList_ID = AccountTypeList.AccountTypeList_ID INNER JOIN Company WITH(NOLOCK) ON 1 = 1 LEFT JOIN ACCT_CF_CTE2 WITH(NOLOCK) ON AccountingDetail.AccountList_ID = ACCT_CF_CTE2.Entity_ID WHERE 1 = 1 AND Accounting.TransactionDate &lt;= @pAsofDate AND (AccountTypeList.AccountTypeID IN (3, 6, 8, 14, 15) OR AL2.AccountID = '3900') UNION ALL SELECT NEWID() AS AccountList_ID, 'XXXX5' AS AccountID, 'Net Income' AS AccountName, 1 AS IsActive, 0 AS AccountTypeID, 'NetIncome' AS AccountTypeName, 'Accrual' AS AccountingBasis, 'Current' AS FilterPeriod, ROUND(SUM(CASE WHEN ISNULL(AccountingDetail.IsDebit, 0) = 0 THEN AccountingDetail.Amount ELSE 0 - AccountingDetail.Amount END),2) AS Amount, @pStartDate AS StartDate, @pAsofDate AS AsOfDate, @pStartDatePY AS StartDatePY, @pAsofDatePY AS AsofDatePY, 7 AS Grouper01, 9 AS Grouper02, 'NO' AS IsLineOfCredit FROM Accounting WITH(NOLOCK) INNER JOIN AccountingDetail WITH(NOLOCK) ON Accounting.Accounting_ID = AccountingDetail.Accounting_ID INNER JOIN AccountList AS AL2 WITH(NOLOCK) ON AccountingDetail.AccountList_ID = AL2.AccountList_ID INNER JOIN AccountTypeList WITH(NOLOCK) ON AL2.AccountTypeList_ID = AccountTypeList.AccountTypeList_ID INNER JOIN Company WITH(NOLOCK) ON 1 = 1 LEFT JOIN ACCT_CF_CTE2 WITH(NOLOCK) ON AccountingDetail.AccountList_ID = ACCT_CF_CTE2.Entity_ID WHERE 1 = 1 AND Accounting.TransactionDate &gt;= @pStartDate AND Accounting.TransactionDate &lt;= @pAsofDate AND AccountTypeList.AccountTypeID IN (3, 6, 8, 14, 15) UNION ALL SELECT NEWID() AS AccountList_ID, 'XXXX6' AS AccountID, 'Retained Earnings' AS AccountName, 1 AS IsActive, 0 AS AccountTypeID, 'RetainedEarnings' AS AccountTypeName, 'Cash' AS AccountingBasis, 'Current' AS FilterPeriod, ROUND(SUM(CASE WHEN Accounting.TransactionDate &gt;= @pStartDate THEN 0 WHEN AccountTypeList.AccountTypeID IN (5,8,15) THEN ADCB.Amount ELSE 0-ADCB.Amount END),2) + ROUND(SUM(CASE WHEN AL2.AccountID = '3900' AND Accounting.TransactionDate &gt;= @pStartDate THEN ADCB.Amount ELSE 0 END),2) AS Amount, @pStartDate AS StartDate, @pAsofDate AS AsOfDate, @pStartDatePY AS StartDatePY, @pAsofDatePY AS AsofDatePY, 8 AS Grouper01, 9 AS Grouper02, 'NO' AS IsLineOfCredit FROM Accounting AS Accounting_1 WITH (NOLOCK) INNER JOIN AccountingDetail AS AccountingDetail WITH (NOLOCK) ON Accounting_1.Accounting_ID = AccountingDetail.Accounting_ID INNER JOIN AccountingDetail AS AD2 WITH (NOLOCK) ON Accounting_1.Accounting_ID = AD2.Accounting_ID AND AD2.IsParent = 1 INNER JOIN AccountingDetailCashBasis AS ADCB WITH (NOLOCK) ON AccountingDetail.AccountingDetail_ID = ADCB.AccountingDetail_ID INNER JOIN Accounting AS Accounting WITH (NOLOCK) ON ADCB.Accounting_ID = Accounting.Accounting_ID INNER JOIN AccountList AS AL2 WITH (NOLOCK) ON AccountingDetail.AccountList_ID = AL2.AccountList_ID INNER JOIN AccountList AS AccountList_1 WITH (NOLOCK) ON AD2.AccountList_ID = AccountList_1.AccountList_ID INNER JOIN AccountTypeList AS AccountTypeList WITH (NOLOCK) ON AL2.AccountTypeList_ID = AccountTypeList.AccountTypeList_ID INNER JOIN TransactionTypeList AS TransactionTypeList WITH (NOLOCK) ON AccountingDetail.TransactionType = TransactionTypeList.TransactionType INNER JOIN Company WITH (NOLOCK) ON 1 = 1 WHERE 1 = 1 AND Accounting.TransactionDate &lt;= @pAsofDate AND (AccountTypeList.AccountTypeID IN (3, 6, 8, 14, 15) OR AL2.AccountID = '3900') UNION ALL SELECT NEWID() AS AccountList_ID, 'XXXX6' AS AccountID, 'Net Income' AS AccountName, 1 AS IsActive, 0 AS AccountTypeID, 'NetIncome' AS AccountTypeName, 'Cash' AS AccountingBasis, 'Current' AS FilterPeriod, ROUND(SUM(IIF(AccountTypeList.AccountTypeID IN (8,15), ADCB.Amount, 0-ADCB.Amount)),2) AS Amount, @pStartDate AS StartDate, @pAsofDate AS AsOfDate, @pStartDatePY AS StartDatePY, @pAsofDatePY AS AsofDatePY, 8 AS Grouper01, 9 AS Grouper02, 'NO' AS IsLineOfCredit FROM Accounting AS Accounting_1 WITH (NOLOCK) INNER JOIN AccountingDetail AS AccountingDetail WITH (NOLOCK) ON Accounting_1.Accounting_ID = AccountingDetail.Accounting_ID INNER JOIN AccountingDetail AS AD2 WITH (NOLOCK) ON Accounting_1.Accounting_ID = AD2.Accounting_ID AND AD2.IsParent = 1 INNER JOIN AccountingDetailCashBasis AS ADCB WITH (NOLOCK) ON AccountingDetail.AccountingDetail_ID = ADCB.AccountingDetail_ID INNER JOIN Accounting AS Accounting WITH (NOLOCK) ON ADCB.Accounting_ID = Accounting.Accounting_ID INNER JOIN AccountList AS AL2 WITH (NOLOCK) ON AccountingDetail.AccountList_ID = AL2.AccountList_ID INNER JOIN AccountList AS AccountList_1 WITH (NOLOCK) ON AD2.AccountList_ID = AccountList_1.AccountList_ID INNER JOIN AccountTypeList AS AccountTypeList WITH (NOLOCK) ON AL2.AccountTypeList_ID = AccountTypeList.AccountTypeList_ID INNER JOIN TransactionTypeList AS TransactionTypeList WITH (NOLOCK) ON AccountingDetail.TransactionType = TransactionTypeList.TransactionType WHERE 1 = 1 AND AccountTypeList.AccountTypeID IN (3, 6, 8, 14, 15) AND Accounting.TransactionDate &gt;= @pStartDate AND Accounting.TransactionDate &lt;= @pAsofDate ) RPT WHERE RPT.Grouper01 IN (1,2,3,4,5,6,7,8) ORDER BY RPT.Grouper01, RPT.Grouper02, RPT.AccountID, RPT.AccountName"</CommandText>
+      </Query>
+      <Fields>
+        <Field Name="AccountList_ID">
+          <DataField>AccountList_ID</DataField>
+          <rd:TypeName>System.Guid</rd:TypeName>
+        </Field>
+        <Field Name="AccountID">
+          <DataField>AccountID</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="AccountName">
+          <DataField>AccountName</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="IsActive">
+          <DataField>IsActive</DataField>
+          <rd:TypeName>System.Int32</rd:TypeName>
+        </Field>
+        <Field Name="AccountTypeID">
+          <DataField>AccountTypeID</DataField>
+          <rd:TypeName>System.Int32</rd:TypeName>
+        </Field>
+        <Field Name="AccountTypeName">
+          <DataField>AccountTypeName</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="AccountingBasis">
+          <DataField>AccountingBasis</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="FilterPeriod">
+          <DataField>FilterPeriod</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="Amount">
+          <DataField>Amount</DataField>
+          <rd:TypeName>System.Decimal</rd:TypeName>
+        </Field>
+        <Field Name="StartDate">
+          <DataField>StartDate</DataField>
+          <rd:TypeName>System.DateTime</rd:TypeName>
+        </Field>
+        <Field Name="AsOfDate">
+          <DataField>AsOfDate</DataField>
+          <rd:TypeName>System.DateTime</rd:TypeName>
+        </Field>
+        <Field Name="StartDatePY">
+          <DataField>StartDatePY</DataField>
+          <rd:TypeName>System.DateTime</rd:TypeName>
+        </Field>
+        <Field Name="AsofDatePY">
+          <DataField>AsofDatePY</DataField>
+          <rd:TypeName>System.DateTime</rd:TypeName>
+        </Field>
+        <Field Name="Grouper01">
+          <DataField>Grouper01</DataField>
+          <rd:TypeName>System.Int32</rd:TypeName>
+        </Field>
+        <Field Name="Grouper02">
+          <DataField>Grouper02</DataField>
+          <rd:TypeName>System.Int32</rd:TypeName>
+        </Field>
+        <Field Name="IsLineOfCredit">
+          <DataField>IsLineOfCredit</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+      </Fields>
+    </DataSet>
+    <DataSet Name="BQE_DS_Filters">
+      <Query>
+        <DataSourceName>BQE_GlobalDataSource</DataSourceName>
+        <QueryParameters>
+          <QueryParameter Name="@pMemorizedReportID">
+            <Value>=Parameters!pMemorizedReportID.Value</Value>
+          </QueryParameter>
+          <QueryParameter Name="@pTimeOffset">
+            <Value>=Parameters!pTimeOffset.Value</Value>
+          </QueryParameter>
+        </QueryParameters>
+        <CommandType>StoredProcedure</CommandType>
+        <CommandText>BQE_DS_FiltersWithOffset</CommandText>
+      </Query>
+      <Fields>
+        <Field Name="Entity_ID">
+          <DataField>Entity_ID</DataField>
+          <rd:TypeName>System.Guid</rd:TypeName>
+        </Field>
+        <Field Name="ReportFilterName">
+          <DataField>ReportFilterName</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="StartValue">
+          <DataField>StartValue</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="EndValue">
+          <DataField>EndValue</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="Operator">
+          <DataField>Operator</DataField>
+          <rd:TypeName>System.Int16</rd:TypeName>
+        </Field>
+        <Field Name="StartValueDate">
+          <DataField>StartValueDate</DataField>
+          <rd:TypeName>System.DateTime</rd:TypeName>
+        </Field>
+        <Field Name="fCount">
+          <DataField>fCount</DataField>
+          <rd:TypeName>System.Int32</rd:TypeName>
+        </Field>
+        <Field Name="EndValueDate">
+          <DataField>EndValueDate</DataField>
+          <rd:TypeName>System.DateTime</rd:TypeName>
+        </Field>
+        <Field Name="RowNumber">
+          <DataField>RowNumber</DataField>
+          <rd:TypeName>System.Int64</rd:TypeName>
+        </Field>
+        <Field Name="Type">
+          <DataField>Type</DataField>
+          <rd:TypeName>System.Int16</rd:TypeName>
+        </Field>
+        <Field Name="ApiFilter_ID">
+          <DataField>ApiFilter_ID</DataField>
+          <rd:UserDefined>true</rd:UserDefined>
+        </Field>
+        <Field Name="ApiFilterDetail_ID">
+          <DataField>ApiFilterDetail_ID</DataField>
+          <rd:UserDefined>true</rd:UserDefined>
+        </Field>
+        <Field Name="CustomFilterName">
+          <DataField>CustomFilterName</DataField>
+          <rd:UserDefined>true</rd:UserDefined>
+        </Field>
+        <Field Name="CustomFilterValue">
+          <DataField>CustomFilterValue</DataField>
+          <rd:UserDefined>true</rd:UserDefined>
+        </Field>
+        <Field Name="Conjunction">
+          <DataField>Conjunction</DataField>
+          <rd:UserDefined>true</rd:UserDefined>
+        </Field>
+        <Field Name="SortOrder">
+          <DataField>SortOrder</DataField>
+          <rd:UserDefined>true</rd:UserDefined>
+        </Field>
+        <Field Name="ValueString">
+          <DataField>ValueString</DataField>
+          <rd:UserDefined>true</rd:UserDefined>
+        </Field>
+        <Field Name="DisplayMore">
+          <DataField>DisplayMore</DataField>
+          <rd:UserDefined>true</rd:UserDefined>
+        </Field>
+        <Field Name="FirstFilterDetailId">
+          <DataField>FirstFilterDetailId</DataField>
+          <rd:UserDefined>true</rd:UserDefined>
+        </Field>
+      </Fields>
+    </DataSet>
+    <DataSet Name="BQE_DS_CustomLabels">
+      <Query>
+        <DataSourceName>BQE_GlobalDataSource</DataSourceName>
+        <QueryParameters>
+          <QueryParameter Name="pTimeOffset">
+            <Value>=Parameters!pTimeOffset.Value</Value>
+            <rd:UserDefined>true</rd:UserDefined>
+          </QueryParameter>
+        </QueryParameters>
+        <CommandText>SELECT  CONVERT(DATE,dbo.BQE_UDF_GetStartDateWithOffset( 1,GETDATE(),@pTimeOffset)) ConvertedTimeZone</CommandText>
+      </Query>
+      <Fields>
+        <Field Name="ConvertedTimeZone">
+          <DataField>ConvertedTimeZone</DataField>
+          <rd:UserDefined>true</rd:UserDefined>
+        </Field>
+      </Fields>
+    </DataSet>
+    <DataSet Name="BQE_DS_BillingSchdeule">
+      <Query>
+        <DataSourceName>BQE_GlobalDataSource</DataSourceName>
+        <QueryParameters>
+          <QueryParameter Name="@pDateFrom">
+            <Value>=Parameters!pDateFrom.Value</Value>
+            <rd:UserDefined>true</rd:UserDefined>
+          </QueryParameter>
+          <QueryParameter Name="@pDateTo">
+            <Value>=Parameters!pDateTo.Value</Value>
+            <rd:UserDefined>true</rd:UserDefined>
+          </QueryParameter>
+        </QueryParameters>
+        <CommandText>="SELECT RPT.ParentProject_ID, RPT.ParentProjectID, RPT.ParentProjectName, RPT.DisplayParentProject, SUM(RPT.ScheduledAmount) AS ScheduledAmount, SUM(RPT.InvoicedAmount) AS InvoicedAmount, CASE WHEN SUM(RPT.InvoicedAmount) &lt;&gt; 0 AND SUM(RPT.ScheduledAmount) &lt;&gt; 0 THEN SUM(RPT.InvoicedAmount) - SUM(RPT.ScheduledAmount) / SUM(RPT.ScheduledAmount) ELSE 0 END AS StaffEstimate FROM ( SELECT Parent.Project_ID AS ParentProject_ID, Parent.ProjectID AS ParentProjectID, Parent.ProjectName AS ParentProjectName, Parent.DisplayProject AS DisplayParentProject, SUM( ROUND( ISNULL( BillingScheduleDetail.BSDAmount, 0 ), 2 ) ) AS ScheduledAmount, CAST( 0 AS decimal(32, 8) ) AS InvoicedAmount FROM BillingScheduleDetail AS BillingScheduleDetail WITH (NOLOCK) INNER JOIN Project AS Project WITH (NOLOCK) ON BillingScheduleDetail.Project_ID = Project.Project_ID INNER JOIN Project AS Parent WITH (NOLOCK) ON ISNULL( Project.RootProject_ID, Project.Project_ID ) = Parent.Project_ID INNER JOIN Employee AS ProjectManager WITH (NOLOCK) ON Project.Employee_ID = ProjectManager.Employee_ID INNER JOIN Client AS Client WITH (NOLOCK) ON Project.Client_ID = Client.Client_ID LEFT JOIN Employee AS Principal WITH (NOLOCK) ON Project.Principal_ID = Principal.Employee_ID LEFT JOIN Employee AS Originator WITH (NOLOCK) ON Project.Originator_ID = Originator.Employee_ID LEFT JOIN Employee AS ClientManager WITH (NOLOCK) ON Client.Employee_ID = ClientManager.Employee_ID LEFT JOIN Invoice AS Invoice WITH (NOLOCK) ON BillingScheduleDetail.Invoice_ID = Invoice.Invoice_ID WHERE 1 = 1 AND BillingScheduleDetail.BSDDate &gt;= @pDateFrom AND BillingScheduleDetail.BSDDate &lt;= @pDateTo GROUP BY Parent.Project_ID, Parent.ProjectID, Parent.ProjectName, Parent.DisplayProject UNION ALL SELECT Parent.Project_ID AS ParentProject_ID, Parent.ProjectID AS ParentProjectID, Parent.ProjectName AS ParentProjectName, Parent.DisplayProject AS DisplayParentProject, CAST( 0 AS decimal(32, 8) ) AS ScheduledAmount, SUM( ROUND( ISNULL(InvoiceDetail.Amount, 0), 2 ) ) AS InvoicedAmount FROM Invoice INNER JOIN InvoiceDetail AS InvoiceDetail WITH (NOLOCK) ON Invoice.Invoice_ID = InvoiceDetail.Invoice_ID INNER JOIN Project AS Project WITH (NOLOCK) ON InvoiceDetail.Project_ID = Project.Project_ID INNER JOIN Project AS Parent WITH (NOLOCK) ON ISNULL( Project.RootProject_ID, Project.Project_ID ) = Parent.Project_ID INNER JOIN Employee AS ProjectManager WITH (NOLOCK) ON Project.Employee_ID = ProjectManager.Employee_ID INNER JOIN Client AS Client WITH (NOLOCK) ON Project.Client_ID = Client.Client_ID LEFT JOIN Employee AS Principal WITH (NOLOCK) ON Project.Principal_ID = Principal.Employee_ID LEFT JOIN Employee AS Originator WITH (NOLOCK) ON Project.Originator_ID = Originator.Employee_ID LEFT JOIN Employee AS ClientManager WITH (NOLOCK) ON Client.Employee_ID = ClientManager.Employee_ID WHERE Invoice.InvoiceType NOT IN ('39', '416') AND ISNULL(Invoice.IsDraft, 0) = 0 AND Invoice.InvoiceDate &gt;= @pDateFrom AND Invoice.InvoiceDate &lt;= @pDateTo GROUP BY Parent.Project_ID, Parent.ProjectID, Parent.ProjectName, Parent.DisplayProject UNION ALL SELECT Parent.Project_ID AS ParentProject_ID, Parent.ProjectID AS ParentProjectID, Parent.ProjectName AS ParentProjectName, Parent.DisplayProject AS DisplayParentProject, CAST( 0 AS decimal(32, 8) ) AS ScheduledAmount, CAST( 0 AS decimal(32, 8) ) AS InvoicedAmount FROM Project AS Project WITH (NOLOCK) INNER JOIN Project AS Parent WITH (NOLOCK) ON ISNULL( Project.RootProject_ID, Project.Project_ID ) = Parent.Project_ID INNER JOIN Employee AS ProjectManager WITH (NOLOCK) ON Project.Employee_ID = ProjectManager.Employee_ID INNER JOIN Client AS Client WITH (NOLOCK) ON Project.Client_ID = Client.Client_ID LEFT JOIN Employee AS Principal WITH (NOLOCK) ON Project.Principal_ID = Principal.Employee_ID LEFT JOIN Employee AS Originator WITH (NOLOCK) ON Project.Originator_ID = Originator.Employee_ID LEFT JOIN Employee AS ClientManager WITH (NOLOCK) ON Client.Employee_ID = ClientManager.Employee_ID WHERE Parent.ProjectStatus = 0 AND Parent.ProjectConType &lt;&gt; 3 AND Parent.ProjectConType &lt;&gt; 4 GROUP BY Parent.Project_ID, Parent.ProjectID, Parent.ProjectName, Parent.DisplayProject ) RPT GROUP BY RPT.ParentProject_ID, RPT.ParentProjectID, RPT.ParentProjectName, RPT.DisplayParentProject "</CommandText>
+      </Query>
+      <Fields>
+        <Field Name="ParentProject_ID">
+          <DataField>ParentProject_ID</DataField>
+          <rd:UserDefined>true</rd:UserDefined>
+        </Field>
+        <Field Name="ParentProjectID">
+          <DataField>ParentProjectID</DataField>
+          <rd:UserDefined>true</rd:UserDefined>
+        </Field>
+        <Field Name="ParentProjectName">
+          <DataField>ParentProjectName</DataField>
+          <rd:UserDefined>true</rd:UserDefined>
+        </Field>
+        <Field Name="DisplayParentProject">
+          <DataField>DisplayParentProject</DataField>
+          <rd:UserDefined>true</rd:UserDefined>
+        </Field>
+        <Field Name="ScheduledAmount">
+          <DataField>ScheduledAmount</DataField>
+          <rd:UserDefined>true</rd:UserDefined>
+        </Field>
+        <Field Name="InvoicedAmount">
+          <DataField>InvoicedAmount</DataField>
+          <rd:UserDefined>true</rd:UserDefined>
+        </Field>
+        <Field Name="StaffEstimate">
+          <DataField>StaffEstimate</DataField>
+          <rd:UserDefined>true</rd:UserDefined>
+        </Field>
+      </Fields>
+    </DataSet>
+    <DataSet Name="BQE_DS_AR">
+      <Query>
+        <DataSourceName>BQE_GlobalDataSource</DataSourceName>
+        <QueryParameters>
+          <QueryParameter Name="@pAsofDate">
+            <Value>=Parameters!pAsofDate.Value</Value>
+            <rd:UserDefined>true</rd:UserDefined>
+          </QueryParameter>
+        </QueryParameters>
+        <CommandText>="SELECT RPTF.ParentProject_ID, RPTF.ParentProjectID, RPTF.ParentProjectName, RPTF.DisplayParentProject, SUM(RPTF.AR_Balance) AS AR_Balance, SUM(RPTF.AR_Balance_Over60) AS AR_Balance_Over60, SUM(RPTF.RetainerBalance) AS RetainerBalance,( SELECT TOP 1 NTE.Notes1 FROM Note NTE INNER JOIN NoteCategory NC ON NTE.NoteCategory_ID = NC.NoteCategory_ID WHERE NTE.Entity_ID = RPTF.ParentProject_ID AND UPPER(NC.Name) = 'AR NOTE' ORDER BY NTE.NoteDate DESC, NTE.CreatedOn DESC) AS AR_NOTE FROM ( SELECT RPT.ParentProject_ID, RPT.ParentProjectID, RPT.ParentProjectName, RPT.DisplayParentProject, SUM(RPT.IVD_Billed - RPT.PYD_Paid) AS AR_Balance, SUM(CASE WHEN DATEDIFF(DD,RPT.InvoiceDate, @pAsofDate) &gt; 60 THEN RPT.IVD_Billed - RPT.PYD_Paid ELSE 0 END) AS AR_Balance_Over60, CAST (0 AS decimal(32,8)) AS RetainerBalance FROM ( SELECT Invoice.Invoice_ID, Invoice.InvoiceDate, InvoiceDetail.InvoiceDetail_ID, Project.Project_ID, Parent.Project_ID AS ParentProject_ID, Parent.ProjectID AS ParentProjectID, Parent.ProjectName AS ParentProjectName, Parent.DisplayProject AS DisplayParentProject, ROUND(ISNULL(InvoiceDetail.Amount,0),2) AS IVD_Billed, ISNULL(SUM(CASE WHEN Payment.PayDate IS NOT NULL AND Payment.PayDate &lt;= @pAsofDate THEN ISNULL(PaymentDetail.AmountPaid,0) ELSE 0 END),0) AS PYD_Paid FROM Invoice INNER JOIN InvoiceDetail ON Invoice.Invoice_ID = InvoiceDetail.Invoice_ID INNER JOIN Project ON InvoiceDetail.Project_ID = Project.Project_ID INNER JOIN Project Parent ON ISNULL(Project.RootProject_ID, Project.Project_ID) = Parent.Project_ID LEFT JOIN PaymentDetail ON InvoiceDetail.InvoiceDetail_ID = PaymentDetail.InvoiceDetail_ID LEFT JOIN Payment ON PaymentDetail.Payment_ID = Payment.Payment_ID WHERE Invoice.InvoiceType = 13 AND Invoice.IsDraft = 0 AND Invoice.InvoiceDate &lt;= @pAsofDate GROUP BY Invoice.Invoice_ID, Invoice.InvoiceDate, InvoiceDetail.InvoiceDetail_ID, Project.Project_ID, Parent.Project_ID, Parent.ProjectID, Parent.ProjectName, Parent.DisplayProject, InvoiceDetail.Amount ) RPT GROUP BY RPT.ParentProject_ID, RPT.ParentProjectID, RPT.ParentProjectName, RPT.DisplayParentProject HAVING SUM(RPT.IVD_Billed - RPT.PYD_Paid) &lt;&gt; 0 OR SUM(CASE WHEN DATEDIFF(DD,RPT.InvoiceDate, @pAsofDate) &gt; 60 THEN RPT.IVD_Billed - RPT.PYD_Paid ELSE 0 END) &lt;&gt; 0 UNION ALL SELECT Parent.Project_ID AS ParentProject_ID, Parent.ProjectID AS ParentProjectID, Parent.ProjectName AS ParentProjectName, Parent.DisplayProject AS DisplayParentProject, CAST(0 AS decimal(32,8)) AS AR_Balance, CAST(0 AS decimal(32,8)) AS AR_Balance_Over60, SUM(ISNULL(IIF(Type = 1, 0, CASE WHEN TYPE = 6 THEN 0 - RetainerPaid ELSE RetainerPaid END), 0)) - SUM(ISNULL(IIF(Type = 1, RetainerUsed, 0), 0)) - SUM(ISNULL(Refund, 0)) AS RetainerBalance FROM ( SELECT Invoice.Invoice_ID AS Invoice_ID, Invoice.InvoiceNumber, PayDate AS PayDate, Invoice.InvoiceDate, Payment.Client_ID, COALESCE(Invoice.InvoiceNumber, PayRef) AS Reference, PaymentDetail.Project_ID, 0 AS RetainerPaid, ISNULL(PaymentDetail.PRA,0) + ISNULL(PaymentDetail.PPRA,0) AS RetainerUsed, 0 AS Requested, 0 AS Refund, 1 AS Type, Payment.Payment_ID, NULL AS RetainerTransfer_ID, NULL AS PaymentServiceCount, NULL AS EPaymentStatus, PayMethod FROM Payment INNER JOIN PaymentDetail ON PaymentDetail.Payment_ID = Payment.Payment_ID LEFT JOIN InvoiceDetail ON InvoiceDetail.InvoiceDetail_ID = PaymentDetail.InvoiceDetail_ID LEFT JOIN Invoice ON Invoice.Invoice_ID = InvoiceDetail.Invoice_ID WHERE PayMethod = -1 AND ISNULL(Invoice.IsDraft,0) = 0 UNION ALL SELECT Invoice.Invoice_ID AS Invoice_ID, Invoice.InvoiceNumber, PayDate AS DATE, Invoice.InvoiceDate, Payment.Client_ID, COALESCE(Invoice.InvoiceNumber, PayRef) AS Reference, PaymentDetail.Project_ID, AmountPaid AS RetainerPaid, 0 AS RetainerUsed, 0 AS Requested, 0 AS Refund, 5 AS Type, Payment.Payment_ID, NULL, NULL, NULL, PayMethod FROM Payment INNER JOIN PaymentDetail ON PaymentDetail.Payment_ID = Payment.Payment_ID LEFT JOIN InvoiceDetail ON InvoiceDetail.InvoiceDetail_ID = PaymentDetail.InvoiceDetail_ID LEFT JOIN Invoice ON Invoice.Invoice_ID = InvoiceDetail.Invoice_ID WHERE PayMethod = 15 UNION ALL SELECT NULL AS Invoice_ID, NULL AS InvoiceNumber, MAX(PayDate) AS DATE, NULL AS InvoiceDate, MAX(Payment.Client_ID) AS Client_ID, MAX( ISNULL(PayRef, '') ) AS Reference, MAX(PaymentDetail.Project_ID) AS Project_ID, SUM(PaymentDetail.AmountPaid) AS RetainerPaid, 0 AS RetainerUsed, 0 AS Requested, 0 AS Refund, 2 AS Type, Payment.Payment_ID, NULL, NULL, NULL, MAX(PayMethod) AS PayMethod FROM Payment INNER JOIN PaymentDetail ON PaymentDetail.Payment_ID = Payment.Payment_ID AND ISNULL(Payment.IsTrustFundPayment, 0) = 0 WHERE (PayRetainer &lt;&gt; 0) GROUP BY Payment.Payment_ID UNION ALL SELECT NULL AS Invoice_ID, NULL AS InvoiceNumber, TransferDate AS DATE, NULL AS InvoiceDate, IIF( FromEntityType = 6, FromEntity_ID, Project.Client_ID ) AS Client_ID, RefNumber AS Reference, IIF( FromEntityType = 16, FromEntity_ID, NULL ) AS Project_ID, Amount AS RetainerPaid, 0 AS RetainerUsed, 0 AS Requested, 0 AS Refund, 6 AS Type, NULL, RetainerTransfer.RetainerTransfer_ID, NULL, NULL, NULL AS PayMethod FROM RetainerTransfer LEFT JOIN Project WITH (NOLOCK) ON Project.Project_ID = RetainerTransfer.FromEntity_ID WHERE 1 = 1 UNION ALL SELECT NULL AS Invoice_ID, NULL AS InvoiceNumber, MAX(TransferDate) AS DATE, NULL AS InvoiceDate, MAX( IIF( EntityType = 6, Entity_ID, Project.Client_ID ) ) AS Client_ID, MAX(RetainerTransferDetail.Memo) AS Reference, IIF(EntityType = 16, Entity_ID, NULL) AS Project_ID, SUM(RetainerTransferDetail.Amount) AS RetainerPaid, 0 AS RetainerUsed, 0 AS Requested, 0 AS Refund, 2 AS Type, NULL, RetainerTransfer.RetainerTransfer_ID, NULL, NULL, NULL AS PayMethod FROM RetainerTransfer INNER JOIN RetainerTransferDetail ON RetainerTransferDetail.RetainerTransfer_ID = RetainerTransfer.RetainerTransfer_ID LEFT JOIN Project WITH (NOLOCK) ON Project.Project_ID = RetainerTransferDetail.Entity_ID WHERE 1 = 1 GROUP BY RetainerTransfer.RetainerTransfer_ID, RetainerTransferDetail.RetainerTransferDetail_ID, RetainerTransferDetail.Entity_ID, RetainerTransferDetail.EntityType UNION ALL SELECT MAX(Invoice.Invoice_ID) AS Invoice_ID, MAX(Invoice.InvoiceNumber) AS InvoiceNumber, MAX(PayDate) AS DATE, MAX(Invoice.InvoiceDate) AS InvoiceDate, MAX(Payment.Client_ID) AS Client_ID, MAX( COALESCE( PayRef, Invoice.InvoiceNumber, '' ) ) AS Reference, MAX(PaymentDetail.Project_ID) AS Client_ID, SUM(PaymentDetail.AmountPaid) AS RetainerPaid, 0 AS RetainerUsed, 0 AS Requested, 0 AS Refund, 4 AS Type, Payment.Payment_ID, NULL, NULL, NULL, MAX(PayMethod) AS PayMethod FROM Payment INNER JOIN PaymentDetail ON PaymentDetail.Payment_ID = Payment.Payment_ID LEFT JOIN InvoiceDetail ON InvoiceDetail.InvoiceDetail_ID = PaymentDetail.InvoiceDetail_ID LEFT JOIN Invoice ON Invoice.Invoice_ID = InvoiceDetail.Invoice_ID WHERE ISNULL(IsTrustFundPayment, 0) = 1 GROUP BY Payment.Payment_ID UNION ALL SELECT NULL AS Invoice_ID, NULL AS InvoiceNumber, CreditMemo.DATE AS InvoiceDate, NULL AS InvoiceDate, CreditMemo.Entity_ID AS Client_ID, CreditMemo.Reference AS Reference, CASE WHEN CreditMemoDetails.EntityType = 16 THEN CreditMemoDetails.Entity_ID ELSE NULL END AS Project_ID, 0 AS RetainerPaid, 0 AS RetainerUsed, 0 AS Requested, CreditMemoDetails.Amount AS Refund, 3 AS TransactionType, CreditMemo.CreditMemo_ID, NULL, NULL, NULL, 3 AS PayMethod FROM CreditMemo INNER JOIN CreditMemoDetails ON CreditMemo.CreditMemo_ID = CreditMemoDetails.CreditMemo_ID LEFT JOIN Client WITH (NOLOCK) ON Client.Client_ID = CreditMemo.Entity_ID WHERE CreditMemo.CreditMemoType = 1 ) RetainerList INNER JOIN Project WITH (NOLOCK) ON RetainerList.Project_ID = Project.Project_ID INNER JOIN Project Parent WITH (NOLOCK) ON ISNULL(Project.RootProject_ID, Project.Project_ID) = Parent.Project_ID LEFT JOIN Invoice ON RetainerList.Invoice_ID = Invoice.Invoice_ID LEFT JOIN Payment ON RetainerList.Payment_ID = Payment.Payment_ID WHERE 1=1 AND ISNULL(Invoice.InvoiceDate,'1970-01-01') &lt;= @pAsofDate AND ISNULL(Payment.PayDate,'1970-01-01') &lt;= @pAsofDate GROUP BY Parent.Project_ID, Parent.ProjectID, Parent.ProjectName, Parent.DisplayProject ) RPTF GROUP BY RPTF.ParentProject_ID, RPTF.ParentProjectID, RPTF.ParentProjectName, RPTF.DisplayParentProject HAVING SUM(RPTF.AR_Balance) &lt;&gt; 0 OR SUM(RPTF.AR_Balance_Over60) &lt;&gt; 0 OR SUM(RPTF.RetainerBalance) &lt;&gt; 0 ORDER BY RPTF.ParentProjectID"</CommandText>
+      </Query>
+      <Fields>
+        <Field Name="ParentProject_ID">
+          <DataField>ParentProject_ID</DataField>
+          <rd:TypeName>System.Guid</rd:TypeName>
+        </Field>
+        <Field Name="ParentProjectID">
+          <DataField>ParentProjectID</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="ParentProjectName">
+          <DataField>ParentProjectName</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DisplayParentProject">
+          <DataField>DisplayParentProject</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="AR_Balance">
+          <DataField>AR_Balance</DataField>
+          <rd:TypeName>System.Decimal</rd:TypeName>
+        </Field>
+        <Field Name="AR_Balance_Over60">
+          <DataField>AR_Balance_Over60</DataField>
+          <rd:TypeName>System.Decimal</rd:TypeName>
+        </Field>
+        <Field Name="RetainerBalance">
+          <DataField>RetainerBalance</DataField>
+          <rd:TypeName>System.Decimal</rd:TypeName>
+        </Field>
+        <Field Name="AR_NOTE">
+          <DataField>AR_NOTE</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+      </Fields>
+    </DataSet>
+    <DataSet Name="BQE_DS_RevenuePerEmployee">
+      <Query>
+        <DataSourceName>BQE_GlobalDataSource</DataSourceName>
+        <QueryParameters>
+          <QueryParameter Name="@pAsofDate">
+            <Value>=Parameters!pAsofDate.Value</Value>
+            <rd:UserDefined>true</rd:UserDefined>
+          </QueryParameter>
+        </QueryParameters>
+        <CommandText>="DECLARE @pMonth_L_03 DATE = EOMONTH(DATEADD(m,-3,@pAsofDate)); DECLARE @pMonth_L_03S DATE = DATEADD(month, DATEDIFF(month, 0, @pMonth_L_03), 0); DECLARE @pMonth_L_04 DATE = EOMONTH(DATEADD(m,-1,@pMonth_L_03)); DECLARE @pMonth_L_04S DATE = DATEADD(month, DATEDIFF(month, 0, @pMonth_L_04), 0); DECLARE @pMonth_L_05 DATE = EOMONTH(DATEADD(m,-2,@pMonth_L_03)); DECLARE @pMonth_L_05S DATE = DATEADD(month, DATEDIFF(month, 0, @pMonth_L_05), 0); DECLARE @pMonth_L_06 DATE = EOMONTH(DATEADD(m,-3,@pMonth_L_03)); DECLARE @pMonth_L_06S DATE = DATEADD(month, DATEDIFF(month, 0, @pMonth_L_06), 0); DECLARE @pMonth_L_07 DATE = EOMONTH(DATEADD(m,-4,@pMonth_L_03)); DECLARE @pMonth_L_07S DATE = DATEADD(month, DATEDIFF(month, 0, @pMonth_L_07), 0); DECLARE @pMonth_L_08 DATE = EOMONTH(DATEADD(m,-5,@pMonth_L_03)); DECLARE @pMonth_L_08S DATE = DATEADD(month, DATEDIFF(month, 0, @pMonth_L_08), 0); DECLARE @pMonth_L_09 DATE = EOMONTH(DATEADD(m,-6,@pMonth_L_03)); DECLARE @pMonth_L_09S DATE = DATEADD(month, DATEDIFF(month, 0, @pMonth_L_09), 0); DECLARE @pMonth_L_10 DATE = EOMONTH(DATEADD(m,-7,@pMonth_L_03)); DECLARE @pMonth_L_10S DATE = DATEADD(month, DATEDIFF(month, 0, @pMonth_L_10), 0); DECLARE @pMonth_L_11 DATE = EOMONTH(DATEADD(m,-8,@pMonth_L_03)); DECLARE @pMonth_L_11S DATE = DATEADD(month, DATEDIFF(month, 0, @pMonth_L_11), 0); SELECT ROUND(AVG(RevenuePerEmployee),2) AS AvgRevPerEmployee FROM( SELECT RPT.MonthGrouper, SUM(RPT.EmployeeCounter) AS EmployeeCounter, SUM(RPT.ServiceRevenue) AS ServiceRevenue, CASE WHEN SUM(RPT.ServiceRevenue) &lt;&gt; 0 AND SUM(RPT.EmployeeCounter) &lt;&gt; 0 THEN SUM(RPT.ServiceRevenue) / SUM(RPT.EmployeeCounter) ELSE 0 END AS RevenuePerEmployee FROM ( SELECT DATEADD(month,1,DATEADD(month, DATEDIFF(month, 0, TE.TEDate), 0)) AS MonthGrouper, COUNT (DISTINCT TE.Employee_ID) AS EmployeeCounter, CAST(0 as decimal(32,8)) AS ServiceRevenue FROM TimeEntry TE INNER JOIN Employee EE ON TE.Employee_ID = EE.Employee_ID WHERE TE.TEDate &gt;= @pMonth_L_11S AND TE.TEDate &lt;= @pMonth_L_04 GROUP BY DATEADD(month, DATEDIFF(month, 0, TE.TEDate), 0) UNION ALL SELECT DATEADD(month, DATEDIFF(month, 0, INV.InvoiceDate), 0) AS MonthGrouper, CAST(0 AS INT) AS EmployeeCounter, SUM(ROUND(ISNULL(IVD.ServiceAmt,0),2)) AS ServiceRevenue FROM Invoice INV INNER JOIN InvoiceDetail IVD ON INV.Invoice_ID = IVD.Invoice_ID WHERE INV.InvoiceType = 13 AND INV.IsLateFeeInv = 0 AND INV.IsDraft = 0 AND INV.InvoiceDate &gt;= @pMonth_L_10S AND INV.InvoiceDate &lt;= @pMonth_L_03 GROUP BY DATEADD(month, DATEDIFF(month, 0, INV.InvoiceDate), 0)) RPT GROUP BY RPT.MonthGrouper ) RPTF WHERE RPTF.EmployeeCounter &lt;&gt; 0 AND RPTF.ServiceRevenue &lt;&gt; 0"</CommandText>
+      </Query>
+      <Fields>
+        <Field Name="AvgRevPerEmployee">
+          <DataField>AvgRevPerEmployee</DataField>
+          <rd:TypeName>System.Decimal</rd:TypeName>
+        </Field>
+      </Fields>
+    </DataSet>
+  </DataSets>
+  <ReportSections>
+    <ReportSection>
+      <Body>
+        <ReportItems>
+          <Tablix Name="Tablix3">
+            <TablixBody>
+              <TablixColumns>
+                <TablixColumn>
+                  <Width>3.5in</Width>
+                </TablixColumn>
+                <TablixColumn>
+                  <Width>1in</Width>
+                </TablixColumn>
+              </TablixColumns>
+              <TablixRows>
+                <TablixRow>
+                  <Height>0.22in</Height>
+                  <TablixCells>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Textbox18">
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>SECTION 1</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontWeight>Bold</FontWeight>
+                                  </Style>
+                                </TextRun>
+                                <TextRun>
+                                  <Value> | </Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontWeight>Normal</FontWeight>
+                                    <Color>DimGray</Color>
+                                  </Style>
+                                </TextRun>
+                                <TextRun>
+                                  <Value>CASH STATUS</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontWeight>Bold</FontWeight>
+                                    <Color>DarkViolet</Color>
+                                  </Style>
+                                </TextRun>
+                                <TextRun>
+                                  <Value> |</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontWeight>Normal</FontWeight>
+                                    <Color>DimGray</Color>
+                                  </Style>
+                                </TextRun>
+                                <TextRun>
+                                  <Value> As Of: </Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontWeight>Bold</FontWeight>
+                                  </Style>
+                                </TextRun>
+                                <TextRun>
+                                  <Value>=Parameters!pAsofDate.Value</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontWeight>Bold</FontWeight>
+                                    <Format>d</Format>
+                                    <Color>DarkViolet</Color>
+                                    <Language>=Parameters!pRegionalCulture.Value</Language>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style />
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>Textbox18</rd:DefaultName>
+                          <Style>
+                            <Border />
+                            <VerticalAlign>Bottom</VerticalAlign>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingBottom>1pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                        <ColSpan>2</ColSpan>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell />
+                  </TablixCells>
+                </TablixRow>
+                <TablixRow>
+                  <Height>0.2in</Height>
+                  <TablixCells>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Textbox19">
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>CATEGORY</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style />
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>Textbox19</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>DimGray</Color>
+                              <Style>None</Style>
+                            </Border>
+                            <TopBorder>
+                              <Style>Solid</Style>
+                            </TopBorder>
+                            <BottomBorder>
+                              <Style>Solid</Style>
+                            </BottomBorder>
+                            <BackgroundColor>WhiteSmoke</BackgroundColor>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingRight>2pt</PaddingRight>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Textbox23">
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>AMOUNT</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Right</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>Textbox23</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>DimGray</Color>
+                              <Style>None</Style>
+                            </Border>
+                            <TopBorder>
+                              <Style>Solid</Style>
+                            </TopBorder>
+                            <BottomBorder>
+                              <Style>Solid</Style>
+                            </BottomBorder>
+                            <BackgroundColor>WhiteSmoke</BackgroundColor>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingRight>2pt</PaddingRight>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                  </TablixCells>
+                </TablixRow>
+                <TablixRow>
+                  <Height>0.2in</Height>
+                  <TablixCells>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="AccountName1">
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Fields!AccountName.Value</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                  </Style>
+                                </TextRun>
+                                <TextRun>
+                                  <Value>=IIF(Fields!Grouper01.Value = 5, " - " &amp; Fields!FilterPeriod.Value &amp; " (" &amp; Fields!AccountingBasis.Value &amp; ")", "")</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style />
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>AccountName1</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>None</Style>
+                              <Width>0.5pt</Width>
+                            </Border>
+                            <BottomBorder>
+                              <Style>Solid</Style>
+                            </BottomBorder>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingRight>2pt</PaddingRight>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Amount">
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Fields!Amount.Value</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <Format>C2</Format>
+                                    <Language>=Parameters!pCompanyCulture.Value</Language>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Right</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>Amount</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>None</Style>
+                              <Width>0.5pt</Width>
+                            </Border>
+                            <BottomBorder>
+                              <Style>Solid</Style>
+                            </BottomBorder>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingRight>2pt</PaddingRight>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                  </TablixCells>
+                </TablixRow>
+                <TablixRow>
+                  <Height>0.2in</Height>
+                  <TablixCells>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Textbox57">
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>YTD Net Income Margin</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Left</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>Textbox57</rd:DefaultName>
+                          <Style>
+                            <Border />
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingRight>2pt</PaddingRight>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Textbox60">
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=CODE.Divider(SUM(IIF(Fields!FilterPeriod.Value = "Current", Fields!Amount.Value, CDEC(0))) - SUM(IIF(Fields!FilterPeriod.Value = "Prior", Fields!Amount.Value, CDEC(0))), SUM(IIF(Fields!FilterPeriod.Value = "Prior", Fields!Amount.Value, CDEC(0))))</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                    <Format>P2</Format>
+                                    <Language>=Parameters!pCompanyCulture.Value</Language>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Right</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>Textbox60</rd:DefaultName>
+                          <Style>
+                            <Border />
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingRight>2pt</PaddingRight>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                  </TablixCells>
+                </TablixRow>
+                <TablixRow>
+                  <Height>0.2in</Height>
+                  <TablixCells>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Grouper011">
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=SWITCH(
+Fields!Grouper01.Value = 1, "Cash On Hand",
+Fields!Grouper01.Value = 2, "Retainers",
+Fields!Grouper01.Value = 3, "Credit Line",
+Fields!Grouper01.Value = 4, "Accounts Receivable",
+Fields!Grouper01.Value = 5, "Current YTD Net Income (Cash)",
+Fields!Grouper01.Value = 6, "Prior YTD Net Income (Cash)",
+Fields!Grouper01.Value = 7, "Equity (Accrual)",
+Fields!Grouper01.Value = 8, "Equity (Cash)",
+TRUE,"Error")</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Left</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>Grouper011</rd:DefaultName>
+                          <Style>
+                            <Border />
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingRight>2pt</PaddingRight>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Amount1">
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Sum(Fields!Amount.Value)</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                    <Format>C2</Format>
+                                    <Language>=Parameters!pCompanyCulture.Value</Language>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Right</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>Amount1</rd:DefaultName>
+                          <Style>
+                            <Border />
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingRight>2pt</PaddingRight>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                  </TablixCells>
+                </TablixRow>
+                <TablixRow>
+                  <Height>0.1in</Height>
+                  <TablixCells>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Textbox42">
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value />
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Left</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>Textbox42</rd:DefaultName>
+                          <Style>
+                            <Border />
+                            <PaddingRight>2pt</PaddingRight>
+                          </Style>
+                        </Textbox>
+                        <ColSpan>2</ColSpan>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell />
+                  </TablixCells>
+                </TablixRow>
+                <TablixRow>
+                  <Height>0.2in</Height>
+                  <TablixCells>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Textbox49">
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>Cash Minus Retainers</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Left</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>Textbox49</rd:DefaultName>
+                          <Style>
+                            <Border />
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingRight>2pt</PaddingRight>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Amount2">
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Sum(IIF(Fields!Grouper01.Value = 1,Fields!Amount.Value,0-Fields!Amount.Value))</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                    <Format>C2</Format>
+                                    <Language>=Parameters!pCompanyCulture.Value</Language>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Right</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>Amount1</rd:DefaultName>
+                          <Style>
+                            <Border />
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingRight>2pt</PaddingRight>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                  </TablixCells>
+                </TablixRow>
+                <TablixRow>
+                  <Height>0.1in</Height>
+                  <TablixCells>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Textbox55">
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value />
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Left</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>Textbox55</rd:DefaultName>
+                          <Style>
+                            <Border />
+                            <PaddingRight>2pt</PaddingRight>
+                          </Style>
+                        </Textbox>
+                        <ColSpan>2</ColSpan>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell />
+                  </TablixCells>
+                </TablixRow>
+              </TablixRows>
+            </TablixBody>
+            <TablixColumnHierarchy>
+              <TablixMembers>
+                <TablixMember />
+                <TablixMember />
+              </TablixMembers>
+            </TablixColumnHierarchy>
+            <TablixRowHierarchy>
+              <TablixMembers>
+                <TablixMember />
+                <TablixMember />
+                <TablixMember>
+                  <Group Name="Group1">
+                    <GroupExpressions>
+                      <GroupExpression>=Fields!Grouper01.Value = 1 OR Fields!Grouper01.Value = 2</GroupExpression>
+                    </GroupExpressions>
+                  </Group>
+                  <SortExpressions>
+                    <SortExpression>
+                      <Value>=IIF(Fields!Grouper01.Value = 1 OR Fields!Grouper01.Value = 2, 1, 2)</Value>
+                    </SortExpression>
+                  </SortExpressions>
+                  <TablixMembers>
+                    <TablixMember>
+                      <Group Name="Grouper01">
+                        <GroupExpressions>
+                          <GroupExpression>=Fields!Grouper01.Value</GroupExpression>
+                        </GroupExpressions>
+                      </Group>
+                      <SortExpressions>
+                        <SortExpression>
+                          <Value>=Fields!Grouper01.Value</Value>
+                        </SortExpression>
+                      </SortExpressions>
+                      <TablixMembers>
+                        <TablixMember>
+                          <Group Name="Grouper02">
+                            <GroupExpressions>
+                              <GroupExpression>=Fields!Grouper02.Value</GroupExpression>
+                            </GroupExpressions>
+                          </Group>
+                          <SortExpressions>
+                            <SortExpression>
+                              <Value>=Fields!Grouper02.Value</Value>
+                            </SortExpression>
+                          </SortExpressions>
+                          <TablixMembers>
+                            <TablixMember>
+                              <Group Name="Details" />
+                              <SortExpressions>
+                                <SortExpression>
+                                  <Value>=Fields!AccountID.Value</Value>
+                                </SortExpression>
+                              </SortExpressions>
+                            </TablixMember>
+                          </TablixMembers>
+                          <Visibility>
+                            <Hidden>=Fields!Grouper01.Value &lt;&gt; 1 AND Fields!Grouper01.Value &lt;&gt; 5</Hidden>
+                          </Visibility>
+                        </TablixMember>
+                        <TablixMember>
+                          <Visibility>
+                            <Hidden>=Fields!Grouper01.Value &lt;&gt; 5</Hidden>
+                          </Visibility>
+                        </TablixMember>
+                        <TablixMember>
+                          <Visibility>
+                            <Hidden>=Fields!Grouper01.Value = 5</Hidden>
+                          </Visibility>
+                        </TablixMember>
+                        <TablixMember>
+                          <Visibility>
+                            <Hidden>=Fields!Grouper01.Value = 2 OR Fields!Grouper01.Value = 7</Hidden>
+                          </Visibility>
+                        </TablixMember>
+                      </TablixMembers>
+                    </TablixMember>
+                    <TablixMember>
+                      <Visibility>
+                        <Hidden>=NOT(Fields!Grouper01.Value = 1 OR Fields!Grouper01.Value = 2)</Hidden>
+                      </Visibility>
+                      <KeepWithGroup>Before</KeepWithGroup>
+                    </TablixMember>
+                    <TablixMember>
+                      <Visibility>
+                        <Hidden>=NOT(Fields!Grouper01.Value = 1 OR Fields!Grouper01.Value = 2)</Hidden>
+                      </Visibility>
+                      <KeepWithGroup>Before</KeepWithGroup>
+                    </TablixMember>
+                  </TablixMembers>
+                </TablixMember>
+              </TablixMembers>
+            </TablixRowHierarchy>
+            <DataSetName>BQE_DS_BalanceSheetAccural</DataSetName>
+            <Left>0.4in</Left>
+            <Height>1.42in</Height>
+            <Width>4.5in</Width>
+            <Style>
+              <Border>
+                <Style>None</Style>
+              </Border>
+            </Style>
+          </Tablix>
+          <Tablix Name="Tablix1">
+            <TablixBody>
+              <TablixColumns>
+                <TablixColumn>
+                  <Width>0.75in</Width>
+                </TablixColumn>
+                <TablixColumn>
+                  <Width>2in</Width>
+                </TablixColumn>
+                <TablixColumn>
+                  <Width>1in</Width>
+                </TablixColumn>
+                <TablixColumn>
+                  <Width>1in</Width>
+                </TablixColumn>
+                <TablixColumn>
+                  <Width>1in</Width>
+                </TablixColumn>
+              </TablixColumns>
+              <TablixRows>
+                <TablixRow>
+                  <Height>0.22in</Height>
+                  <TablixCells>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Textbox21">
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>SECTION 2</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontWeight>Bold</FontWeight>
+                                  </Style>
+                                </TextRun>
+                                <TextRun>
+                                  <Value> | </Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontWeight>Normal</FontWeight>
+                                    <Color>DimGray</Color>
+                                  </Style>
+                                </TextRun>
+                                <TextRun>
+                                  <Value>BILLING FORECAST</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontWeight>Bold</FontWeight>
+                                    <Color>DarkViolet</Color>
+                                  </Style>
+                                </TextRun>
+                                <TextRun>
+                                  <Value> | </Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontWeight>Normal</FontWeight>
+                                    <Color>DimGray</Color>
+                                  </Style>
+                                </TextRun>
+                                <TextRun>
+                                  <Value>=Parameters!pDateFrom.Value</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontWeight>Bold</FontWeight>
+                                    <Format>d</Format>
+                                    <Color>DarkViolet</Color>
+                                    <Language>=Parameters!pRegionalCulture.Value</Language>
+                                  </Style>
+                                </TextRun>
+                                <TextRun>
+                                  <Value> to </Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontWeight>Bold</FontWeight>
+                                  </Style>
+                                </TextRun>
+                                <TextRun>
+                                  <Value>=Parameters!pDateTo.Value</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontWeight>Bold</FontWeight>
+                                    <Format>d</Format>
+                                    <Color>DarkViolet</Color>
+                                    <Language>=Parameters!pRegionalCulture.Value</Language>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Left</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>Textbox21</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Style>None</Style>
+                            </Border>
+                            <VerticalAlign>Bottom</VerticalAlign>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingBottom>1pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                        <ColSpan>5</ColSpan>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell />
+                    <TablixCell />
+                    <TablixCell />
+                    <TablixCell />
+                  </TablixCells>
+                </TablixRow>
+                <TablixRow>
+                  <Height>0.2in</Height>
+                  <TablixCells>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Textbox1">
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>PROJECT ID</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style />
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>Textbox1</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>DimGray</Color>
+                              <Style>None</Style>
+                            </Border>
+                            <TopBorder>
+                              <Style>Solid</Style>
+                            </TopBorder>
+                            <BottomBorder>
+                              <Style>Solid</Style>
+                            </BottomBorder>
+                            <BackgroundColor>WhiteSmoke</BackgroundColor>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingRight>2pt</PaddingRight>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Textbox3">
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>PROJECT NAME</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style />
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>Textbox3</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>DimGray</Color>
+                              <Style>None</Style>
+                            </Border>
+                            <TopBorder>
+                              <Style>Solid</Style>
+                            </TopBorder>
+                            <BottomBorder>
+                              <Style>Solid</Style>
+                            </BottomBorder>
+                            <BackgroundColor>WhiteSmoke</BackgroundColor>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingRight>2pt</PaddingRight>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Textbox5">
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>INVOICED</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Right</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>Textbox5</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>DimGray</Color>
+                              <Style>None</Style>
+                            </Border>
+                            <TopBorder>
+                              <Style>Solid</Style>
+                            </TopBorder>
+                            <BottomBorder>
+                              <Style>Solid</Style>
+                            </BottomBorder>
+                            <BackgroundColor>WhiteSmoke</BackgroundColor>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingRight>2pt</PaddingRight>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Textbox7">
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>SCHEDULED</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Right</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>Textbox7</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>DimGray</Color>
+                              <Style>None</Style>
+                            </Border>
+                            <TopBorder>
+                              <Style>Solid</Style>
+                            </TopBorder>
+                            <BottomBorder>
+                              <Style>Solid</Style>
+                            </BottomBorder>
+                            <BackgroundColor>WhiteSmoke</BackgroundColor>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingRight>2pt</PaddingRight>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Textbox9">
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>INV - SCH / INV</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Right</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>Textbox9</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>DimGray</Color>
+                              <Style>None</Style>
+                            </Border>
+                            <TopBorder>
+                              <Style>Solid</Style>
+                            </TopBorder>
+                            <BottomBorder>
+                              <Style>Solid</Style>
+                            </BottomBorder>
+                            <BackgroundColor>WhiteSmoke</BackgroundColor>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingRight>2pt</PaddingRight>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                  </TablixCells>
+                </TablixRow>
+                <TablixRow>
+                  <Height>0.2in</Height>
+                  <TablixCells>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="ParentProjectID">
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Fields!ParentProjectID.Value</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style />
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>ParentProjectID</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>None</Style>
+                              <Width>0.5pt</Width>
+                            </Border>
+                            <BottomBorder>
+                              <Style>Solid</Style>
+                            </BottomBorder>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingRight>2pt</PaddingRight>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="ParentProjectName">
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Fields!ParentProjectName.Value</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style />
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>ParentProjectName</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>None</Style>
+                              <Width>0.5pt</Width>
+                            </Border>
+                            <BottomBorder>
+                              <Style>Solid</Style>
+                            </BottomBorder>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingRight>2pt</PaddingRight>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="InvoicedAmount">
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Fields!InvoicedAmount.Value</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <Format>C2</Format>
+                                    <Color>=SWITCH(Me.Value = 0, "Silver", Me.Value &lt; 0, "Red", TRUE, "Black")</Color>
+                                    <Language>=Parameters!pCompanyCulture.Value</Language>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Right</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>InvoicedAmount</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>None</Style>
+                              <Width>0.5pt</Width>
+                            </Border>
+                            <BottomBorder>
+                              <Style>Solid</Style>
+                            </BottomBorder>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingRight>2pt</PaddingRight>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="ScheduledAmount">
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Fields!ScheduledAmount.Value</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <Format>C2</Format>
+                                    <Color>=SWITCH(Me.Value = 0, "Silver", Me.Value &lt; 0, "Red", TRUE, "Black")</Color>
+                                    <Language>=Parameters!pCompanyCulture.Value</Language>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Right</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>ScheduledAmount</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>None</Style>
+                              <Width>0.5pt</Width>
+                            </Border>
+                            <BottomBorder>
+                              <Style>Solid</Style>
+                            </BottomBorder>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingRight>2pt</PaddingRight>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="StaffEstimate">
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Fields!StaffEstimate.Value</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <Format>P2</Format>
+                                    <Color>=SWITCH(Me.Value = 0, "Silver", Me.Value &lt; 0, "Red", TRUE, "Black")</Color>
+                                    <Language>=Parameters!pCompanyCulture.Value</Language>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Right</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>StaffEstimate</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>None</Style>
+                              <Width>0.5pt</Width>
+                            </Border>
+                            <BottomBorder>
+                              <Style>Solid</Style>
+                            </BottomBorder>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingRight>2pt</PaddingRight>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                  </TablixCells>
+                </TablixRow>
+                <TablixRow>
+                  <Height>0.2in</Height>
+                  <TablixCells>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Textbox11">
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Parameters!pDateFrom.Value</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                    <Format>d</Format>
+                                    <Color>DarkViolet</Color>
+                                    <Language>=Parameters!pRegionalCulture.Value</Language>
+                                  </Style>
+                                </TextRun>
+                                <TextRun>
+                                  <Value> TO </Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                  </Style>
+                                </TextRun>
+                                <TextRun>
+                                  <Value>=Parameters!pDateTo.Value</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                    <Format>d</Format>
+                                    <Color>DarkViolet</Color>
+                                    <Language>=Parameters!pRegionalCulture.Value</Language>
+                                  </Style>
+                                </TextRun>
+                                <TextRun>
+                                  <Value> GRAND TOTAL:</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Right</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>Textbox11</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>DimGray</Color>
+                              <Style>None</Style>
+                            </Border>
+                            <TopBorder>
+                              <Style>Solid</Style>
+                            </TopBorder>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingRight>2pt</PaddingRight>
+                          </Style>
+                        </Textbox>
+                        <ColSpan>2</ColSpan>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell />
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="InvoicedAmount1">
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Sum(Fields!InvoicedAmount.Value)</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                    <Format>C2</Format>
+                                    <Language>=Parameters!pCompanyCulture.Value</Language>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Right</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>InvoicedAmount1</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>DimGray</Color>
+                              <Style>None</Style>
+                            </Border>
+                            <TopBorder>
+                              <Style>Solid</Style>
+                            </TopBorder>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingRight>2pt</PaddingRight>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="ScheduledAmount1">
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Sum(Fields!ScheduledAmount.Value)</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                    <Format>C2</Format>
+                                    <Language>=Parameters!pCompanyCulture.Value</Language>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Right</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>ScheduledAmount1</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>DimGray</Color>
+                              <Style>None</Style>
+                            </Border>
+                            <TopBorder>
+                              <Style>Solid</Style>
+                            </TopBorder>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingRight>2pt</PaddingRight>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Textbox15">
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=CODE.DIVIDER( SUM(Fields!InvoicedAmount.Value) - SUM(Fields!ScheduledAmount.Value),SUM(Fields!ScheduledAmount.Value))</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                    <Format>P2</Format>
+                                    <Language>=Parameters!pCompanyCulture.Value</Language>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Right</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>Textbox15</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>DimGray</Color>
+                              <Style>None</Style>
+                            </Border>
+                            <TopBorder>
+                              <Style>Solid</Style>
+                            </TopBorder>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingRight>2pt</PaddingRight>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                  </TablixCells>
+                </TablixRow>
+              </TablixRows>
+            </TablixBody>
+            <TablixColumnHierarchy>
+              <TablixMembers>
+                <TablixMember />
+                <TablixMember />
+                <TablixMember />
+                <TablixMember />
+                <TablixMember />
+              </TablixMembers>
+            </TablixColumnHierarchy>
+            <TablixRowHierarchy>
+              <TablixMembers>
+                <TablixMember>
+                  <KeepWithGroup>After</KeepWithGroup>
+                  <RepeatOnNewPage>true</RepeatOnNewPage>
+                  <KeepTogether>true</KeepTogether>
+                </TablixMember>
+                <TablixMember>
+                  <KeepWithGroup>After</KeepWithGroup>
+                  <RepeatOnNewPage>true</RepeatOnNewPage>
+                  <KeepTogether>true</KeepTogether>
+                </TablixMember>
+                <TablixMember>
+                  <Group Name="Details2" />
+                  <SortExpressions>
+                    <SortExpression>
+                      <Value>=Fields!ParentProjectID.Value</Value>
+                    </SortExpression>
+                  </SortExpressions>
+                  <KeepTogether>true</KeepTogether>
+                </TablixMember>
+                <TablixMember>
+                  <KeepWithGroup>Before</KeepWithGroup>
+                  <KeepTogether>true</KeepTogether>
+                </TablixMember>
+              </TablixMembers>
+            </TablixRowHierarchy>
+            <DataSetName>BQE_DS_BillingSchdeule</DataSetName>
+            <Top>1.42in</Top>
+            <Left>0.4in</Left>
+            <Height>0.82in</Height>
+            <Width>5.75in</Width>
+            <ZIndex>1</ZIndex>
+            <Style>
+              <Border>
+                <Style>None</Style>
+              </Border>
+            </Style>
+          </Tablix>
+          <Tablix Name="Tablix2">
+            <TablixBody>
+              <TablixColumns>
+                <TablixColumn>
+                  <Width>0.75in</Width>
+                </TablixColumn>
+                <TablixColumn>
+                  <Width>2in</Width>
+                </TablixColumn>
+                <TablixColumn>
+                  <Width>1in</Width>
+                </TablixColumn>
+                <TablixColumn>
+                  <Width>1in</Width>
+                </TablixColumn>
+                <TablixColumn>
+                  <Width>1in</Width>
+                </TablixColumn>
+                <TablixColumn>
+                  <Width>2in</Width>
+                </TablixColumn>
+              </TablixColumns>
+              <TablixRows>
+                <TablixRow>
+                  <Height>0.22in</Height>
+                  <TablixCells>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Textbox22">
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>SECTION 3</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontWeight>Bold</FontWeight>
+                                  </Style>
+                                </TextRun>
+                                <TextRun>
+                                  <Value> | </Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontWeight>Normal</FontWeight>
+                                    <Color>DimGray</Color>
+                                  </Style>
+                                </TextRun>
+                                <TextRun>
+                                  <Value>ACCOUNTS RECEIVABLES</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontWeight>Bold</FontWeight>
+                                    <Color>DarkViolet</Color>
+                                  </Style>
+                                </TextRun>
+                                <TextRun>
+                                  <Value> |</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontWeight>Normal</FontWeight>
+                                    <Color>DimGray</Color>
+                                  </Style>
+                                </TextRun>
+                                <TextRun>
+                                  <Value> As Of: </Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontWeight>Bold</FontWeight>
+                                  </Style>
+                                </TextRun>
+                                <TextRun>
+                                  <Value>=Parameters!pAsofDate.Value</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontWeight>Bold</FontWeight>
+                                    <Format>d</Format>
+                                    <Color>DarkViolet</Color>
+                                    <Language>=Parameters!pRegionalCulture.Value</Language>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style />
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>Textbox18</rd:DefaultName>
+                          <Style>
+                            <Border />
+                            <VerticalAlign>Bottom</VerticalAlign>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingBottom>1pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                        <ColSpan>6</ColSpan>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell />
+                    <TablixCell />
+                    <TablixCell />
+                    <TablixCell />
+                    <TablixCell />
+                  </TablixCells>
+                </TablixRow>
+                <TablixRow>
+                  <Height>0.2in</Height>
+                  <TablixCells>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Textbox4">
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>PROJECT ID</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style />
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>Textbox1</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>DimGray</Color>
+                              <Style>None</Style>
+                            </Border>
+                            <TopBorder>
+                              <Style>Solid</Style>
+                            </TopBorder>
+                            <BottomBorder>
+                              <Style>Solid</Style>
+                            </BottomBorder>
+                            <BackgroundColor>WhiteSmoke</BackgroundColor>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingRight>2pt</PaddingRight>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Textbox10">
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>PROJECT NAME</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style />
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>Textbox3</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>DimGray</Color>
+                              <Style>None</Style>
+                            </Border>
+                            <TopBorder>
+                              <Style>Solid</Style>
+                            </TopBorder>
+                            <BottomBorder>
+                              <Style>Solid</Style>
+                            </BottomBorder>
+                            <BackgroundColor>WhiteSmoke</BackgroundColor>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingRight>2pt</PaddingRight>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Textbox13">
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>TOTAL A/R</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Right</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>Textbox5</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>DimGray</Color>
+                              <Style>None</Style>
+                            </Border>
+                            <TopBorder>
+                              <Style>Solid</Style>
+                            </TopBorder>
+                            <BottomBorder>
+                              <Style>Solid</Style>
+                            </BottomBorder>
+                            <BackgroundColor>WhiteSmoke</BackgroundColor>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingRight>2pt</PaddingRight>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Textbox16">
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>A/R &gt; 60 DAYS</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Right</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>Textbox7</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>DimGray</Color>
+                              <Style>None</Style>
+                            </Border>
+                            <TopBorder>
+                              <Style>Solid</Style>
+                            </TopBorder>
+                            <BottomBorder>
+                              <Style>Solid</Style>
+                            </BottomBorder>
+                            <BackgroundColor>WhiteSmoke</BackgroundColor>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingRight>2pt</PaddingRight>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Textbox20">
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>PREPAY BAL.</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Right</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>Textbox9</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>DimGray</Color>
+                              <Style>None</Style>
+                            </Border>
+                            <TopBorder>
+                              <Style>Solid</Style>
+                            </TopBorder>
+                            <BottomBorder>
+                              <Style>Solid</Style>
+                            </BottomBorder>
+                            <BackgroundColor>WhiteSmoke</BackgroundColor>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingRight>2pt</PaddingRight>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Textbox24">
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>AR NOTE</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Left</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>Textbox9</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>DimGray</Color>
+                              <Style>None</Style>
+                            </Border>
+                            <TopBorder>
+                              <Style>Solid</Style>
+                            </TopBorder>
+                            <BottomBorder>
+                              <Style>Solid</Style>
+                            </BottomBorder>
+                            <BackgroundColor>WhiteSmoke</BackgroundColor>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingLeft>6pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                  </TablixCells>
+                </TablixRow>
+                <TablixRow>
+                  <Height>0.2in</Height>
+                  <TablixCells>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="ParentProjectID1">
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Fields!ParentProjectID.Value</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style />
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>ParentProjectID1</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>None</Style>
+                              <Width>0.5pt</Width>
+                            </Border>
+                            <BottomBorder>
+                              <Style>Solid</Style>
+                            </BottomBorder>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingRight>2pt</PaddingRight>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="ParentProjectName1">
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Fields!ParentProjectName.Value</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style />
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>ParentProjectName1</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>None</Style>
+                              <Width>0.5pt</Width>
+                            </Border>
+                            <BottomBorder>
+                              <Style>Solid</Style>
+                            </BottomBorder>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingRight>2pt</PaddingRight>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="AR_Balance">
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Fields!AR_Balance.Value</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <Format>C2</Format>
+                                    <Color>=SWITCH(Me.Value = 0, "Silver", Me.Value &lt; 0, "Red", TRUE, "Black")</Color>
+                                    <Language>=Parameters!pCompanyCulture.Value</Language>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Right</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>AR_Balance</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>None</Style>
+                              <Width>0.5pt</Width>
+                            </Border>
+                            <BottomBorder>
+                              <Style>Solid</Style>
+                            </BottomBorder>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingRight>2pt</PaddingRight>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="AR_Balance_Over60">
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Fields!AR_Balance_Over60.Value</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <Format>C2</Format>
+                                    <Color>=SWITCH(Me.Value = 0, "Silver", Me.Value &lt; 0, "Red", TRUE, "Black")</Color>
+                                    <Language>=Parameters!pCompanyCulture.Value</Language>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Right</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>AR_Balance_Over60</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>None</Style>
+                              <Width>0.5pt</Width>
+                            </Border>
+                            <BottomBorder>
+                              <Style>Solid</Style>
+                            </BottomBorder>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingRight>2pt</PaddingRight>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="RetainerBalance">
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Fields!RetainerBalance.Value</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <Format>C2</Format>
+                                    <Color>=SWITCH(Me.Value = 0, "Silver", Me.Value &lt; 0, "Red", TRUE, "Black")</Color>
+                                    <Language>=Parameters!pCompanyCulture.Value</Language>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Right</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>RetainerBalance</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>None</Style>
+                              <Width>0.5pt</Width>
+                            </Border>
+                            <BottomBorder>
+                              <Style>Solid</Style>
+                            </BottomBorder>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingRight>2pt</PaddingRight>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="AR_NOTE">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=IIF(NOT ISNOTHING(Fields!AR_NOTE.Value), Fields!AR_NOTE.Value, NOTHING)</Value>
+                                  <MarkupType>HTML</MarkupType>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style />
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>AR_NOTE</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>None</Style>
+                              <Width>0.5pt</Width>
+                            </Border>
+                            <BottomBorder>
+                              <Style>Solid</Style>
+                            </BottomBorder>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingLeft>6pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                  </TablixCells>
+                </TablixRow>
+                <TablixRow>
+                  <Height>0.2in</Height>
+                  <TablixCells>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Textbox50">
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>A/R TOTALS:</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Right</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>Textbox50</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>DimGray</Color>
+                              <Style>None</Style>
+                            </Border>
+                            <TopBorder>
+                              <Style>Solid</Style>
+                            </TopBorder>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingRight>2pt</PaddingRight>
+                          </Style>
+                        </Textbox>
+                        <ColSpan>2</ColSpan>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell />
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="AR_Balance1">
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Sum(Fields!AR_Balance.Value)</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                    <Format>C2</Format>
+                                    <Language>=Parameters!pCompanyCulture.Value</Language>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Right</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>AR_Balance1</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>DimGray</Color>
+                              <Style>None</Style>
+                            </Border>
+                            <TopBorder>
+                              <Style>Solid</Style>
+                            </TopBorder>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingRight>2pt</PaddingRight>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="AR_Balance_Over601">
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Sum(Fields!AR_Balance_Over60.Value)</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                    <Format>C2</Format>
+                                    <Language>=Parameters!pCompanyCulture.Value</Language>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Right</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>AR_Balance_Over601</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>DimGray</Color>
+                              <Style>None</Style>
+                            </Border>
+                            <TopBorder>
+                              <Style>Solid</Style>
+                            </TopBorder>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingRight>2pt</PaddingRight>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="RetainerBalance1">
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Sum(Fields!RetainerBalance.Value)</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                    <Format>C2</Format>
+                                    <Language>=Parameters!pCompanyCulture.Value</Language>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Right</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>RetainerBalance1</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>DimGray</Color>
+                              <Style>None</Style>
+                            </Border>
+                            <TopBorder>
+                              <Style>Solid</Style>
+                            </TopBorder>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingRight>2pt</PaddingRight>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Textbox56">
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value />
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style />
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>Textbox56</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>DimGray</Color>
+                              <Style>None</Style>
+                            </Border>
+                            <TopBorder>
+                              <Style>Solid</Style>
+                            </TopBorder>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingRight>2pt</PaddingRight>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                  </TablixCells>
+                </TablixRow>
+              </TablixRows>
+            </TablixBody>
+            <TablixColumnHierarchy>
+              <TablixMembers>
+                <TablixMember />
+                <TablixMember />
+                <TablixMember />
+                <TablixMember />
+                <TablixMember />
+                <TablixMember />
+              </TablixMembers>
+            </TablixColumnHierarchy>
+            <TablixRowHierarchy>
+              <TablixMembers>
+                <TablixMember>
+                  <KeepWithGroup>After</KeepWithGroup>
+                  <RepeatOnNewPage>true</RepeatOnNewPage>
+                  <KeepTogether>true</KeepTogether>
+                </TablixMember>
+                <TablixMember>
+                  <KeepWithGroup>After</KeepWithGroup>
+                  <RepeatOnNewPage>true</RepeatOnNewPage>
+                  <KeepTogether>true</KeepTogether>
+                </TablixMember>
+                <TablixMember>
+                  <Group Name="Details1" />
+                  <KeepTogether>true</KeepTogether>
+                </TablixMember>
+                <TablixMember>
+                  <KeepWithGroup>Before</KeepWithGroup>
+                  <KeepTogether>true</KeepTogether>
+                </TablixMember>
+              </TablixMembers>
+            </TablixRowHierarchy>
+            <DataSetName>BQE_DS_AR</DataSetName>
+            <Top>2.24in</Top>
+            <Left>0.4in</Left>
+            <Height>0.82in</Height>
+            <Width>7.75in</Width>
+            <ZIndex>2</ZIndex>
+            <Style>
+              <Border>
+                <Style>None</Style>
+              </Border>
+            </Style>
+          </Tablix>
+          <Tablix Name="Tablix4">
+            <TablixBody>
+              <TablixColumns>
+                <TablixColumn>
+                  <Width>1.75in</Width>
+                </TablixColumn>
+                <TablixColumn>
+                  <Width>1in</Width>
+                </TablixColumn>
+              </TablixColumns>
+              <TablixRows>
+                <TablixRow>
+                  <Height>0.1in</Height>
+                  <TablixCells>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Textbox26">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value />
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style />
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>Textbox26</rd:DefaultName>
+                          <Style>
+                            <Border />
+                            <PaddingRight>2pt</PaddingRight>
+                          </Style>
+                        </Textbox>
+                        <ColSpan>2</ColSpan>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell />
+                  </TablixCells>
+                </TablixRow>
+                <TablixRow>
+                  <Height>0.2in</Height>
+                  <TablixCells>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Textbox8">
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>Avg Cost of Revenue</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style />
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>Textbox8</rd:DefaultName>
+                          <Style>
+                            <Border />
+                            <PaddingRight>2pt</PaddingRight>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="AvgRevPerEmployee">
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Fields!AvgRevPerEmployee.Value</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                    <Format>C2</Format>
+                                    <Color>DarkViolet</Color>
+                                    <Language>=Parameters!pCompanyCulture.Value</Language>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style />
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>AvgRevPerEmployee</rd:DefaultName>
+                          <Style>
+                            <Border />
+                            <PaddingRight>2pt</PaddingRight>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                  </TablixCells>
+                </TablixRow>
+              </TablixRows>
+            </TablixBody>
+            <TablixColumnHierarchy>
+              <TablixMembers>
+                <TablixMember />
+                <TablixMember />
+              </TablixMembers>
+            </TablixColumnHierarchy>
+            <TablixRowHierarchy>
+              <TablixMembers>
+                <TablixMember>
+                  <Group Name="Details3" />
+                  <TablixMembers>
+                    <TablixMember />
+                    <TablixMember />
+                  </TablixMembers>
+                  <KeepTogether>true</KeepTogether>
+                </TablixMember>
+              </TablixMembers>
+            </TablixRowHierarchy>
+            <DataSetName>BQE_DS_RevenuePerEmployee</DataSetName>
+            <Top>3.06in</Top>
+            <Left>0.4in</Left>
+            <Height>0.3in</Height>
+            <Width>2.75in</Width>
+            <ZIndex>3</ZIndex>
+            <Style>
+              <Border>
+                <Style>None</Style>
+              </Border>
+            </Style>
+          </Tablix>
+        </ReportItems>
+        <Height>3.36in</Height>
+        <Style>
+          <Border>
+            <Style>None</Style>
+          </Border>
+        </Style>
+      </Body>
+      <Width>8.5in</Width>
+      <Page>
+        <PageHeader>
+          <Height>0.3in</Height>
+          <PrintOnFirstPage>true</PrintOnFirstPage>
+          <PrintOnLastPage>true</PrintOnLastPage>
+          <ReportItems>
+            <Textbox Name="CoName">
+              <KeepTogether>true</KeepTogether>
+              <Paragraphs>
+                <Paragraph>
+                  <TextRuns>
+                    <TextRun>
+                      <Value>=Parameters!pCompanyName.Value</Value>
+                      <Style>
+                        <FontFamily>Open Sans</FontFamily>
+                        <FontSize>14pt</FontSize>
+                        <FontWeight>Bold</FontWeight>
+                      </Style>
+                    </TextRun>
+                  </TextRuns>
+                  <Style>
+                    <TextAlign>Center</TextAlign>
+                  </Style>
+                </Paragraph>
+              </Paragraphs>
+              <rd:DefaultName>CoName</rd:DefaultName>
+              <Left>0.4in</Left>
+              <Height>0.3in</Height>
+              <Width>7.7in</Width>
+              <DataElementOutput>NoOutput</DataElementOutput>
+              <Style>
+                <Border>
+                  <Style>None</Style>
+                </Border>
+                <VerticalAlign>=IIF(Globals!RenderFormat.Name="EXCELOPENXML","Default","Middle")</VerticalAlign>
+              </Style>
+            </Textbox>
+          </ReportItems>
+          <Style>
+            <Border>
+              <Style>None</Style>
+            </Border>
+          </Style>
+        </PageHeader>
+        <PageFooter>
+          <Height>0.25in</Height>
+          <PrintOnFirstPage>true</PrintOnFirstPage>
+          <PrintOnLastPage>true</PrintOnLastPage>
+          <ReportItems>
+            <Textbox Name="Textbox6">
+              <CanGrow>true</CanGrow>
+              <CanShrink>true</CanShrink>
+              <KeepTogether>true</KeepTogether>
+              <Paragraphs>
+                <Paragraph>
+                  <TextRuns>
+                    <TextRun>
+                      <Value>=IIF(Parameters!pHideCopyright.Value=False,"Core Standard Report Copyright © " &amp; Year(Today) &amp;" BQE Software","")</Value>
+                      <Style>
+                        <FontFamily>Open Sans</FontFamily>
+                        <FontSize>7pt</FontSize>
+                      </Style>
+                    </TextRun>
+                  </TextRuns>
+                  <Style />
+                </Paragraph>
+              </Paragraphs>
+              <rd:DefaultName>Textbox6</rd:DefaultName>
+              <Left>0.4in</Left>
+              <Height>0.25in</Height>
+              <Width>4.5in</Width>
+              <DataElementOutput>NoOutput</DataElementOutput>
+              <Style>
+                <Border>
+                  <Color>=Variables!LabelHeaderandFooterLines.Value</Color>
+                  <Style>None</Style>
+                </Border>
+                <TopBorder>
+                  <Style>Solid</Style>
+                </TopBorder>
+                <VerticalAlign>Middle</VerticalAlign>
+              </Style>
+            </Textbox>
+            <Textbox Name="OverallTotalPages">
+              <CanGrow>true</CanGrow>
+              <CanShrink>true</CanShrink>
+              <KeepTogether>true</KeepTogether>
+              <Paragraphs>
+                <Paragraph>
+                  <TextRuns>
+                    <TextRun>
+                      <Value>Page </Value>
+                      <Style>
+                        <FontFamily>Open Sans</FontFamily>
+                        <FontSize>7pt</FontSize>
+                      </Style>
+                    </TextRun>
+                    <TextRun>
+                      <Value>=Globals!PageNumber</Value>
+                      <Style>
+                        <FontFamily>Open Sans</FontFamily>
+                        <FontSize>7pt</FontSize>
+                      </Style>
+                    </TextRun>
+                    <TextRun>
+                      <Value> of </Value>
+                      <Style>
+                        <FontFamily>Open Sans</FontFamily>
+                        <FontSize>7pt</FontSize>
+                      </Style>
+                    </TextRun>
+                    <TextRun>
+                      <Value>=Globals!TotalPages</Value>
+                      <Style>
+                        <FontFamily>Open Sans</FontFamily>
+                        <FontSize>7pt</FontSize>
+                      </Style>
+                    </TextRun>
+                    <TextRun>
+                      <Value xml:space="preserve"> </Value>
+                      <Style>
+                        <FontFamily>Open Sans</FontFamily>
+                        <FontSize>7pt</FontSize>
+                      </Style>
+                    </TextRun>
+                    <TextRun>
+                      <Value>| </Value>
+                      <Style>
+                        <FontFamily>Open Sans</FontFamily>
+                        <FontSize>7pt</FontSize>
+                        <Format>d</Format>
+                        <Language>=Parameters!pRegionalCulture.Value</Language>
+                      </Style>
+                    </TextRun>
+                    <TextRun>
+                      <Value>=First(Fields!ConvertedTimeZone.Value, "BQE_DS_CustomLabels")</Value>
+                      <Style>
+                        <FontFamily>Open Sans</FontFamily>
+                        <FontSize>7pt</FontSize>
+                        <Format>d</Format>
+                        <Language>=Parameters!pRegionalCulture.Value</Language>
+                      </Style>
+                    </TextRun>
+                  </TextRuns>
+                  <Style>
+                    <TextAlign>Right</TextAlign>
+                  </Style>
+                </Paragraph>
+              </Paragraphs>
+              <rd:DefaultName>OverallTotalPages</rd:DefaultName>
+              <Left>4.9in</Left>
+              <Height>0.25in</Height>
+              <Width>3.25in</Width>
+              <ZIndex>1</ZIndex>
+              <DataElementOutput>NoOutput</DataElementOutput>
+              <Style>
+                <Border>
+                  <Color>=Variables!LabelHeaderandFooterLines.Value</Color>
+                  <Style>None</Style>
+                </Border>
+                <TopBorder>
+                  <Style>Solid</Style>
+                </TopBorder>
+                <VerticalAlign>Middle</VerticalAlign>
+              </Style>
+            </Textbox>
+          </ReportItems>
+          <Style>
+            <Border>
+              <Style>None</Style>
+            </Border>
+          </Style>
+        </PageFooter>
+        <InteractiveHeight>8.3in</InteractiveHeight>
+        <InteractiveWidth>8.5in</InteractiveWidth>
+        <TopMargin>0.15in</TopMargin>
+        <BottomMargin>0.15in</BottomMargin>
+        <Style>
+          <BackgroundColor>White</BackgroundColor>
+        </Style>
+      </Page>
+    </ReportSection>
+  </ReportSections>
+  <ReportParameters>
+    <ReportParameter Name="pConnectionString">
+      <DataType>String</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>=""</Value>
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>pConnection String</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pReportName">
+      <DataType>String</DataType>
+      <DefaultValue>
+        <Values>
+          <Value>="BALANCE SHEET ACCRUAL"</Value>
+        </Values>
+      </DefaultValue>
+      <Prompt>pReportName</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pWhereClause">
+      <DataType>String</DataType>
+      <DefaultValue>
+        <Values>
+          <Value>=" AND 1=1"</Value>
+        </Values>
+      </DefaultValue>
+      <Prompt>pWhereClause</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pAsofDate">
+      <DataType>DateTime</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>=Today</Value>
+        </Values>
+      </DefaultValue>
+      <Prompt>pAsofDate</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pRegionalCulture">
+      <DataType>String</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>="en-US"</Value>
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>pRegionalCulture</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pCompanyCulture">
+      <DataType>String</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>="en-US"</Value>
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>pCompanyCulture</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pMemorizedReportID">
+      <DataType>String</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>=""</Value>
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>pMemorizedReportID</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pCompanyName">
+      <DataType>String</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>="INC Architecture and Design PLLC"</Value>
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>pCompanyName</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pTimeOffset">
+      <DataType>Float</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>-420</Value>
+        </Values>
+      </DefaultValue>
+      <Prompt>p Time Offset</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pShowDetail">
+      <DataType>Boolean</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>=TRUE</Value>
+        </Values>
+      </DefaultValue>
+      <Prompt>pShowDetail</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pWebURI">
+      <DataType>String</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>=""</Value>
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>pWebURI</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pMemorizedReportName">
+      <DataType>String</DataType>
+      <Nullable>true</Nullable>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>pMemorizedReportName</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pHideCopyright">
+      <DataType>Boolean</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>=False</Value>
+        </Values>
+      </DefaultValue>
+      <Prompt>pHideCopyright</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="peSign">
+      <DataType>Boolean</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>=False</Value>
+        </Values>
+      </DefaultValue>
+      <Prompt>peSign</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pDateFrom">
+      <DataType>DateTime</DataType>
+      <DefaultValue>
+        <Values>
+          <Value>=dateadd("m",0,dateserial(year(Parameters!pAsofDate.Value),month(Parameters!pAsofDate.Value),1))</Value>
+        </Values>
+      </DefaultValue>
+      <Prompt>Date From</Prompt>
+    </ReportParameter>
+    <ReportParameter Name="pDateTo">
+      <DataType>DateTime</DataType>
+      <DefaultValue>
+        <Values>
+          <Value>=CDATE(Parameters!pAsofDate.Value)</Value>
+        </Values>
+      </DefaultValue>
+      <Prompt>Date To</Prompt>
+    </ReportParameter>
+  </ReportParameters>
+  <ReportParametersLayout>
+    <GridLayoutDefinition>
+      <NumberOfColumns>8</NumberOfColumns>
+      <NumberOfRows>2</NumberOfRows>
+      <CellDefinitions>
+        <CellDefinition>
+          <ColumnIndex>0</ColumnIndex>
+          <RowIndex>0</RowIndex>
+          <ParameterName>pConnectionString</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>1</ColumnIndex>
+          <RowIndex>0</RowIndex>
+          <ParameterName>pReportName</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>2</ColumnIndex>
+          <RowIndex>0</RowIndex>
+          <ParameterName>pWhereClause</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>3</ColumnIndex>
+          <RowIndex>0</RowIndex>
+          <ParameterName>pAsofDate</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>4</ColumnIndex>
+          <RowIndex>0</RowIndex>
+          <ParameterName>pRegionalCulture</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>5</ColumnIndex>
+          <RowIndex>0</RowIndex>
+          <ParameterName>pCompanyCulture</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>6</ColumnIndex>
+          <RowIndex>0</RowIndex>
+          <ParameterName>pMemorizedReportID</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>7</ColumnIndex>
+          <RowIndex>0</RowIndex>
+          <ParameterName>pCompanyName</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>0</ColumnIndex>
+          <RowIndex>1</RowIndex>
+          <ParameterName>pTimeOffset</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>1</ColumnIndex>
+          <RowIndex>1</RowIndex>
+          <ParameterName>pShowDetail</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>2</ColumnIndex>
+          <RowIndex>1</RowIndex>
+          <ParameterName>pWebURI</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>3</ColumnIndex>
+          <RowIndex>1</RowIndex>
+          <ParameterName>pMemorizedReportName</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>4</ColumnIndex>
+          <RowIndex>1</RowIndex>
+          <ParameterName>pHideCopyright</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>5</ColumnIndex>
+          <RowIndex>1</RowIndex>
+          <ParameterName>peSign</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>6</ColumnIndex>
+          <RowIndex>1</RowIndex>
+          <ParameterName>pDateFrom</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>7</ColumnIndex>
+          <RowIndex>1</RowIndex>
+          <ParameterName>pDateTo</ParameterName>
+        </CellDefinition>
+      </CellDefinitions>
+    </GridLayoutDefinition>
+  </ReportParametersLayout>
+  <Code>Public Function Divider (ByVal Dividend As Double, ByVal Divisor As Double)
+If IsNothing(Divisor) Or Divisor = 0
+  Return 0
+Else
+  Return Dividend/Divisor
+End If
+End Function 
+</Code>
+  <Language>en-US</Language>
+  <Variables>
+    <Variable Name="LabelHeaderandFooterLines">
+      <Value>#dde1ea</Value>
+    </Variable>
+    <Variable Name="DetailGroupandTotalLines">
+      <Value>#e8ebf1</Value>
+    </Variable>
+  </Variables>
+  <ConsumeContainerWhitespace>true</ConsumeContainerWhitespace>
+  <rd:ReportUnitType>Inch</rd:ReportUnitType>
+  <rd:ReportID>75ef0b16-29c1-48d6-8073-5521a2d84755</rd:ReportID>
+</Report>

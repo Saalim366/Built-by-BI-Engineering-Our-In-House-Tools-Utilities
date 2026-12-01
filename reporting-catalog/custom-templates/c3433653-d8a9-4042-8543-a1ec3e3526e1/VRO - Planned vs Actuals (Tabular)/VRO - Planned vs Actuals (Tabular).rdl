@@ -1,0 +1,2698 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Report xmlns="http://schemas.microsoft.com/sqlserver/reporting/2016/01/reportdefinition" xmlns:rd="http://schemas.microsoft.com/SQLServer/reporting/reportdesigner">
+  <AutoRefresh>0</AutoRefresh>
+  <DataSources>
+    <DataSource Name="BQE_GlobalDataSource">
+      <ConnectionProperties>
+        <DataProvider>SQL</DataProvider>
+        <ConnectString>=Parameters!pConnectionString.Value</ConnectString>
+        <IntegratedSecurity>true</IntegratedSecurity>
+      </ConnectionProperties>
+      <rd:SecurityType>Integrated</rd:SecurityType>
+      <rd:DataSourceID>04e4af47-843a-4855-bcf6-7290429dddcb</rd:DataSourceID>
+    </DataSource>
+  </DataSources>
+  <DataSets>
+    <DataSet Name="BQE_DS_Time">
+      <Query>
+        <DataSourceName>BQE_GlobalDataSource</DataSourceName>
+        <QueryParameters>
+          <QueryParameter Name="@pMemorizedReportID">
+            <Value>=Parameters!pMemorizedReportID.Value</Value>
+            <rd:UserDefined>true</rd:UserDefined>
+          </QueryParameter>
+        </QueryParameters>
+        <CommandText>DROP TABLE IF EXISTS #VV_T01
+DROP TABLE IF EXISTS #VV_T02
+
+DROP TABLE IF EXISTS #VV_AC
+DROP TABLE IF EXISTS #VV_PJ
+DROP TABLE IF EXISTS #VV_EE
+
+CREATE TABLE #VV_T01(
+ChartMonth		Date,
+ChartOEM		Date,
+TE_Start		Date,
+TE_End			Date,
+EmployeeID 		nvarchar(500),
+Employee_ID		uniqueidentifier,
+ProjectID		nvarchar(500),
+Project_ID		uniqueidentifier,
+Hrs_Cur			decimal(32,8),
+Hrs_TD			decimal(32,8),
+DataTbl			nvarchar(500)
+)
+
+CREATE TABLE #VV_T02(
+ChartMonth		Date,
+ChartOEM		Date,
+TE_Start		Date,
+TE_End			Date,
+EmployeeID 		nvarchar(500),
+Employee_ID		uniqueidentifier,
+ProjectID		nvarchar(500),
+Project_ID		uniqueidentifier,
+Hrs_Cur			decimal(32,8),
+Hrs_TD			decimal(32,8),
+DataTbl			nvarchar(500),
+)
+
+CREATE TABLE #VV_AC(
+Activity_ID		uniqueidentifier,
+ActivityID		nvarchar(500)
+)
+
+CREATE TABLE #VV_PJ(
+
+Project_ID		uniqueidentifier,
+ProjectID		nvarchar(500),
+)
+
+CREATE TABLE #VV_EE(
+Employee_ID		uniqueidentifier,
+EmployeeID		nvarchar(500)
+)
+
+
+/*DECLARE @pMemorizedReportID nvarchar(255) = 'fcc16e62-4829-4721-b13a-56c8d3c6163f'*/
+
+DECLARE @pProjectFilterON nvarchar(2000) = (SELECT CASE WHEN APD.Operator = 16 THEN 'ALL' WHEN APD.Operator = 10 THEN 'SELECT' WHEN APD.Operator = 17 THEN 'EXCLUDE' ELSE '' END FROM APIFilter API INNER JOIN APIFilterDetail APD ON API.APIFilter_ID = APD.APIFilter_ID WHERE API.Entity_ID = @pMemorizedReportID AND APD.Field = 'Project.Project_ID');
+DECLARE @pActivityFilterON nvarchar(2000) = (SELECT CASE WHEN APD.Operator = 16 THEN 'ALL' WHEN APD.Operator = 10 THEN 'SELECT' WHEN APD.Operator = 17 THEN 'EXCLUDE' ELSE '' END FROM APIFilter API INNER JOIN APIFilterDetail APD ON API.APIFilter_ID = APD.APIFilter_ID WHERE API.Entity_ID = @pMemorizedReportID AND APD.Field = 'Activity.Activity_ID');
+DECLARE @pEmployeeFilterON nvarchar(2000) = (SELECT CASE WHEN APD.Operator = 16 THEN 'ALL' WHEN APD.Operator = 10 THEN 'SELECT' WHEN APD.Operator = 17 THEN 'EXCLUDE' ELSE '' END FROM APIFilter API INNER JOIN APIFilterDetail APD ON API.APIFilter_ID = APD.APIFilter_ID WHERE API.Entity_ID = @pMemorizedReportID AND APD.Field = 'Employee.Employee_ID');
+DECLARE @pStartDateFilterON nvarchar(max) = (SELECT APD.StartValue FROM APIFilter APF INNER JOIN APIFilterDetail APD ON APF.APIFilter_ID = APD.APIFilter_ID WHERE APF.Entity_ID = @pMemorizedReportID AND APD.Field = 'TimeEntry.TEDate');
+DECLARE @pEndDateFilterON nvarchar(max) = (SELECT APD.EndValue FROM APIFilter APF INNER JOIN APIFilterDetail APD ON APF.APIFilter_ID = APD.APIFilter_ID WHERE APF.Entity_ID = @pMemorizedReportID AND APD.Field = 'TimeEntry.TEDate');
+
+DECLARE @pStartDate DATE = (CASE WHEN @pStartDateFilterON IS NOT NULL THEN CAST (@pStartDateFilterON AS DATE) ELSE CAST (DATEADD(yy, DATEDIFF(yy, 0, GETDATE()), 0) AS DATE) END);
+DECLARE @pEndDate DATE = (CASE WHEN @pEndDateFilterON IS NOT NULL THEN CAST (@pEndDateFilterON AS DATE) ELSE CAST (GETDATE() AS DATE) END);
+
+IF @pProjectFilterON = 'ALL'
+BEGIN
+	INSERT INTO #VV_PJ SELECT Project_ID, ProjectID FROM Project PJ WHERE PJ.ProjectStatus = 0 AND PJ.ProjectType = 0
+END
+
+ELSE IF @pProjectFilterON = 'SELECT'
+BEGIN
+	INSERT INTO #VV_PJ SELECT PJ.Project_ID, PJ.ProjectID FROM Project PJ WHERE PJ.Project_ID IN ( SELECT DSF.FieldValue FROM APIFilter API INNER JOIN APIFilterDetail APD ON API.APIFilter_ID = APD.APIFilter_ID INNER JOIN DiscreteFilters DSF ON APD.APIFilterDetail_ID = DSF.APIFilterDetail_ID WHERE API.Entity_ID = @pMemorizedReportID AND APD.Field = 'Project.Project_ID')
+END
+
+ELSE IF @pProjectFilterON = 'EXCLUDE'
+BEGIN
+	INSERT INTO #VV_PJ SELECT PJ.Project_ID, PJ.ProjectID FROM Project PJ WHERE PJ.ProjectStatus = 0 AND PJ.ProjectType = 0 AND PJ.Project_ID NOT IN ( SELECT DSF.FieldValue FROM APIFilter API INNER JOIN APIFilterDetail APD ON API.APIFilter_ID = APD.APIFilter_ID INNER JOIN DiscreteFilters DSF ON APD.APIFilterDetail_ID = DSF.APIFilterDetail_ID WHERE API.Entity_ID = @pMemorizedReportID AND APD.Field = 'Project.Project_ID')
+END
+
+IF @pActivityFilterON= 'ALL'
+BEGIN
+	INSERT INTO #VV_AC SELECT AC.Activity_ID, AC.ActivityID FROM Activity AC WHERE AC.IsActive &lt;&gt; 0
+END
+
+ELSE IF @pActivityFilterON = 'SELECT'
+BEGIN
+	INSERT INTO #VV_AC SELECT AC.Activity_ID, AC.ActivityID FROM Activity AC WHERE AC.Activity_ID IN ( SELECT DSF.FieldValue FROM APIFilter API INNER JOIN APIFilterDetail APD ON API.APIFilter_ID = APD.APIFilter_ID INNER JOIN DiscreteFilters DSF ON APD.APIFilterDetail_ID = DSF.APIFilterDetail_ID WHERE API.Entity_ID = @pMemorizedReportID AND APD.Field = 'Activity.Activity_ID')
+END
+
+ELSE IF @pActivityFilterON = 'EXCLUDE'
+BEGIN
+	INSERT INTO #VV_AC SELECT AC.Activity_ID, AC.ActivityID FROM Activity AC WHERE AC.IsActive &lt;&gt; 0 AND AC.Activity_ID NOT IN ( SELECT DSF.FieldValue FROM APIFilter API INNER JOIN APIFilterDetail APD ON API.APIFilter_ID = APD.APIFilter_ID INNER JOIN DiscreteFilters DSF ON APD.APIFilterDetail_ID = DSF.APIFilterDetail_ID WHERE API.Entity_ID = @pMemorizedReportID AND APD.Field = 'Activity.Activity_ID')
+END
+
+IF @pEmployeeFilterON= 'ALL'
+BEGIN
+	INSERT INTO #VV_EE SELECT EE.Employee_ID, EE.EmployeeID FROM Employee EE WHERE EE.Status = 1 AND EE.IsSub = 0
+END
+
+ELSE IF @pEmployeeFilterON = 'SELECT'
+BEGIN
+	INSERT INTO #VV_EE SELECT EE.Employee_ID, EE.EmployeeID FROM Employee EE WHERE EE.Employee_ID IN (SELECT DSF.FieldValue FROM APIFilter API INNER JOIN APIFilterDetail APD ON API.APIFilter_ID = APD.APIFilter_ID INNER JOIN DiscreteFilters DSF ON APD.APIFilterDetail_ID = DSF.APIFilterDetail_ID WHERE API.Entity_ID = @pMemorizedReportID AND APD.Field = 'Employee.Employee_ID')
+END
+
+ELSE IF @pEmployeeFilterON = 'EXCLUDE'
+BEGIN
+	 INSERT INTO #VV_EE SELECT EE.Employee_ID, EE.EmployeeID FROM Employee EE WHERE EE.Status = 1 AND EE.IsSub = 0 AND  EE.Employee_ID NOT IN (SELECT DSF.FieldValue FROM APIFilter API INNER JOIN APIFilterDetail APD ON API.APIFilter_ID = APD.APIFilter_ID INNER JOIN DiscreteFilters DSF ON APD.APIFilterDetail_ID = DSF.APIFilterDetail_ID WHERE API.Entity_ID = @pMemorizedReportID AND APD.Field = 'Employee.Employee_ID')
+END
+
+
+INSERT INTO #VV_T01
+
+SELECT
+		*,
+		ISNULL((
+			SELECT
+					SUM(TE.TEHours)
+			FROM
+					TimeEntry TE INNER JOIN #VV_AC AC ON TE.Activity_ID = AC.Activity_ID
+			WHERE
+					TE.Employee_ID = RPT.Employee_ID AND TE.Project_ID = RPT.Project_ID AND TE.TEBill &lt;&gt; 0 AND
+					TE.TEDate &gt;= @pStartDate  AND TE.TEDate &lt;= @pEndDate AND
+					TE.TEDate &gt;= RPT.ChartMonth AND TE.TEDate &lt;= RPT.ChartEOM
+		),CAST(0 AS decimal(32,8))) AS Hrs_Cur,
+		ISNULL((
+			SELECT
+					SUM(TE.TEHours)
+			FROM
+					TimeEntry TE INNER JOIN #VV_AC AC ON TE.Activity_ID = AC.Activity_ID
+			WHERE
+					TE.Employee_ID = RPT.Employee_ID AND TE.Project_ID = RPT.Project_ID AND TE.TEBill &lt;&gt; 0 AND
+					TE.TEDate &gt;= @pStartDate  AND TE.TEDate &lt;= @pEndDate AND TE.TEDate &lt;= RPT.ChartEOM
+		),CAST(0 AS decimal(32,8))) AS Hrs_TD,
+		'Actual' AS DataTbl
+FROM
+(
+	SELECT
+			CAST(DATEADD(month, DATEDIFF(month, 0, DD.DWDateKey), 0) AS date) AS ChartMonth,
+			EOMONTH(CAST(DATEADD(month, DATEDIFF(month, 0, DD.DWDateKey), 0) AS date)) AS ChartEOM,
+			@pStartDate AS TE_Start,
+			@pEndDate AS TE_End,
+			EMP.EmployeeID,
+			EMP.Employee_ID,
+			PRJ.ProjectID,
+			PRJ.Project_ID
+	FROM
+			DimDate DD		INNER JOIN (SELECT EE.Employee_ID, EE.EmployeeID FROM #VV_EE EE) EMP ON 1=1
+							INNER JOIN (SELECT PJ.Project_ID, PJ.ProjectID FROM #VV_PJ PJ) PRJ ON 1=1
+	WHERE
+			DD.DWDateKey &gt;= @pStartDate 
+			AND DD.DWDateKey &lt;= @pEndDate
+	GROUP BY
+			DATEADD(month, DATEDIFF(month, 0, DD.DWDateKey), 0),EMP.EmployeeID, EMP.Employee_ID, PRJ.ProjectID, PRJ.Project_ID
+) RPT
+
+INSERT INTO #VV_T01
+
+SELECT
+		*,
+		CAST(0 AS decimal(32,8)) AS Hrs_Cur,
+		CAST(0 AS decimal(32,8)) AS Hrs_TD,
+		'Allocated' AS DataTbl
+FROM
+(
+	SELECT
+			CAST(DATEADD(month, DATEDIFF(month, 0, DD.DWDateKey), 0) AS date) AS ChartMonth,
+			EOMONTH(CAST(DATEADD(month, DATEDIFF(month, 0, DD.DWDateKey), 0) AS date)) AS ChartEOM,
+			@pStartDate AS TE_Start,
+			@pEndDate AS TE_End,
+			EMP.EmployeeID,
+			EMP.Employee_ID,
+			PRJ.ProjectID,
+			PRJ.Project_ID
+	FROM
+			DimDate DD		INNER JOIN (SELECT EE.Employee_ID, EE.EmployeeID FROM #VV_EE EE) EMP ON 1=1
+							INNER JOIN (SELECT PJ.Project_ID, PJ.ProjectID FROM #VV_PJ PJ) PRJ ON 1=1
+	WHERE
+			DD.DWDateKey &gt;= @pStartDate 
+			AND DD.DWDateKey &lt;= @pEndDate
+	GROUP BY
+			DATEADD(month, DATEDIFF(month, 0, DD.DWDateKey), 0),EMP.EmployeeID, EMP.Employee_ID, PRJ.ProjectID, PRJ.Project_ID
+) RPT
+
+INSERT INTO #VV_T02
+
+SELECT 
+		VT1.*
+FROM 
+		#VV_T01 VT1 INNER JOIN EmployeeProjectData EPD ON VT1.Project_ID = EPD.Project_ID
+WHERE
+		VT1.DataTbl = 'Allocated'
+GROUP BY
+		VT1.ChartMonth, VT1.ChartOEM, VT1.TE_Start, VT1.TE_End, VT1.EmployeeID, VT1.Employee_ID, VT1.ProjectID, VT1.Project_ID, VT1.Hrs_Cur, VT1.Hrs_TD, VT1.DataTbl
+
+
+
+WHILE EXISTS(SELECT * FROM #VV_T02 VT2)
+BEGIN
+		DECLARE @pChartMonth	Date =	(SELECT TOP(1)				VT2.ChartMonth	FROM #VV_T02 VT2 ORDER BY VT2.ChartMonth, VT2.ChartOEM, VT2.TE_Start, VT2.TE_End, VT2.EmployeeID, VT2.Employee_ID, VT2.ProjectID, VT2.Project_ID, VT2.Hrs_Cur, VT2.Hrs_TD, VT2.DataTbl);
+		DECLARE @pChartOEM		Date = (SELECT TOP(1)				VT2.ChartOEM	FROM #VV_T02 VT2 ORDER BY VT2.ChartMonth, VT2.ChartOEM, VT2.TE_Start, VT2.TE_End, VT2.EmployeeID, VT2.Employee_ID, VT2.ProjectID, VT2.Project_ID, VT2.Hrs_Cur, VT2.Hrs_TD, VT2.DataTbl);
+		DECLARE @pTE_Start		Date = (SELECT TOP(1)				VT2.TE_Start	FROM #VV_T02 VT2 ORDER BY VT2.ChartMonth, VT2.ChartOEM, VT2.TE_Start, VT2.TE_End, VT2.EmployeeID, VT2.Employee_ID, VT2.ProjectID, VT2.Project_ID, VT2.Hrs_Cur, VT2.Hrs_TD, VT2.DataTbl);
+		DECLARE @pTE_End		Date = (SELECT TOP(1)				VT2.TE_End		FROM #VV_T02 VT2 ORDER BY VT2.ChartMonth, VT2.ChartOEM, VT2.TE_Start, VT2.TE_End, VT2.EmployeeID, VT2.Employee_ID, VT2.ProjectID, VT2.Project_ID, VT2.Hrs_Cur, VT2.Hrs_TD, VT2.DataTbl);
+		DECLARE @pEmployeeID	nvarchar(500) = (SELECT TOP(1)		VT2.EmployeeID	FROM #VV_T02 VT2 ORDER BY VT2.ChartMonth, VT2.ChartOEM, VT2.TE_Start, VT2.TE_End, VT2.EmployeeID, VT2.Employee_ID, VT2.ProjectID, VT2.Project_ID, VT2.Hrs_Cur, VT2.Hrs_TD, VT2.DataTbl);
+		DECLARE @pEmployee_ID	uniqueidentifier = (SELECT TOP(1)	VT2.Employee_ID FROM #VV_T02 VT2 ORDER BY VT2.ChartMonth, VT2.ChartOEM, VT2.TE_Start, VT2.TE_End, VT2.EmployeeID, VT2.Employee_ID, VT2.ProjectID, VT2.Project_ID, VT2.Hrs_Cur, VT2.Hrs_TD, VT2.DataTbl);
+		DECLARE @pProjectID		nvarchar(500) = (SELECT TOP(1)		VT2.ProjectID	FROM #VV_T02 VT2 ORDER BY VT2.ChartMonth, VT2.ChartOEM, VT2.TE_Start, VT2.TE_End, VT2.EmployeeID, VT2.Employee_ID, VT2.ProjectID, VT2.Project_ID, VT2.Hrs_Cur, VT2.Hrs_TD, VT2.DataTbl);
+		DECLARE @pProject_ID	uniqueidentifier = (SELECT TOP(1)	VT2.Project_ID	FROM #VV_T02 VT2 ORDER BY VT2.ChartMonth, VT2.ChartOEM, VT2.TE_Start, VT2.TE_End, VT2.EmployeeID, VT2.Employee_ID, VT2.ProjectID, VT2.Project_ID, VT2.Hrs_Cur, VT2.Hrs_TD, VT2.DataTbl);
+
+		DECLARE @pHrs_Cur		decimal(32,8) = 0;
+		DECLARE @pHrs_TD		decimal(32,8) = 0;
+
+		SET @pHrs_Cur = ISNULL((
+					SELECT
+						SUM(
+								CASE	WHEN EPD.StartDate &gt; @pChartOEM OR EPD.StartDate &gt; @pTE_End OR EPD.EndDate &lt; @pChartMonth OR EPD.EndDate &lt; @pTE_Start THEN 0
+										/*batch 01 */
+										WHEN EPD.StartDate &lt;= @pChartMonth AND @pTE_Start &lt;= @pChartMonth AND EPD.EndDate &gt;= @pChartOEM AND @pTE_End &gt;= @pChartOEM THEN
+										(
+												(		 
+														((DATEDIFF(dd, @pChartMonth, @pChartOEM) + 1)-(DATEDIFF(wk, @pChartMonth, @pChartOEM) * 2)
+															-(CASE WHEN DATENAME(dw, @pChartMonth) = 'Sunday'THEN 1 ELSE 0 END)
+															-(CASE WHEN DATENAME(dw, @pChartOEM) = 'Saturday' THEN 1 ELSE 0 END))
+														*
+														(
+															EPD.Units / ((DATEDIFF(dd, EPD.StartDate, EPD.EndDate) + 1)-(DATEDIFF(wk, EPD.StartDate, EPD.EndDate) * 2)
+															-(CASE WHEN DATENAME(dw, EPD.StartDate) = 'Sunday'THEN 1 ELSE 0 END)
+															-(CASE WHEN DATENAME(dw, EPD.EndDate) = 'Saturday' THEN 1 ELSE 0 END))
+														)
+												)
+										)
+										WHEN EPD.StartDate &lt;= @pChartMonth AND @pTE_Start &lt;= @pChartMonth AND
+											( (EPD.EndDate &gt;= @pChartOEM AND @pTE_End &lt; @pChartOEM) OR (EPD.EndDate &lt; @pChartOEM AND @pTE_End &lt; @pChartOEM AND EPD.EndDate &gt; @pTE_End) ) THEN
+										(
+												(		 
+														((DATEDIFF(dd, @pChartMonth, @pTE_End) + 1)-(DATEDIFF(wk, @pChartMonth, @pTE_End) * 2)
+															-(CASE WHEN DATENAME(dw, @pChartMonth) = 'Sunday'THEN 1 ELSE 0 END)
+															-(CASE WHEN DATENAME(dw, @pTE_End) = 'Saturday' THEN 1 ELSE 0 END))
+														*
+														(
+															EPD.Units / ((DATEDIFF(dd, EPD.StartDate, EPD.EndDate) + 1)-(DATEDIFF(wk, EPD.StartDate, EPD.EndDate) * 2)
+															-(CASE WHEN DATENAME(dw, EPD.StartDate) = 'Sunday'THEN 1 ELSE 0 END)
+															-(CASE WHEN DATENAME(dw, EPD.EndDate) = 'Saturday' THEN 1 ELSE 0 END))
+														)
+												)
+										)
+										WHEN EPD.StartDate &lt;= @pChartMonth AND @pTE_Start &lt;= @pChartMonth AND 
+											( (EPD.EndDate &lt; @pChartOEM AND @pTE_End &gt;= @pChartOEM) OR (EPD.EndDate &lt; @pChartOEM AND @pTE_End &lt; @pChartOEM AND EPD.EndDate &lt;= @pTE_End)) THEN
+										(
+												(		 
+														((DATEDIFF(dd, @pChartMonth, EPD.EndDate) + 1)-(DATEDIFF(wk, @pChartMonth, EPD.EndDate) * 2)
+															-(CASE WHEN DATENAME(dw, @pChartMonth) = 'Sunday'THEN 1 ELSE 0 END)
+															-(CASE WHEN DATENAME(dw, EPD.EndDate) = 'Saturday' THEN 1 ELSE 0 END))
+														*
+														(
+															EPD.Units / ((DATEDIFF(dd, EPD.StartDate, EPD.EndDate) + 1)-(DATEDIFF(wk, EPD.StartDate, EPD.EndDate) * 2)
+															-(CASE WHEN DATENAME(dw, EPD.StartDate) = 'Sunday'THEN 1 ELSE 0 END)
+															-(CASE WHEN DATENAME(dw, EPD.EndDate) = 'Saturday' THEN 1 ELSE 0 END))
+														)
+												)
+										)
+										/*batch 02 */
+										WHEN EPD.StartDate &lt;= @pChartMonth AND @pTE_Start &gt; @pChartMonth AND EPD.EndDate &gt;= @pChartOEM AND @pTE_End &gt;= @pChartOEM THEN
+										(
+												(		 
+														((DATEDIFF(dd, @pTE_Start, @pChartOEM) + 1)-(DATEDIFF(wk, @pTE_Start, @pChartOEM) * 2)
+															-(CASE WHEN DATENAME(dw, @pTE_Start) = 'Sunday'THEN 1 ELSE 0 END)
+															-(CASE WHEN DATENAME(dw, @pChartOEM) = 'Saturday' THEN 1 ELSE 0 END))
+														*
+														(
+															EPD.Units / ((DATEDIFF(dd, EPD.StartDate, EPD.EndDate) + 1)-(DATEDIFF(wk, EPD.StartDate, EPD.EndDate) * 2)
+															-(CASE WHEN DATENAME(dw, EPD.StartDate) = 'Sunday'THEN 1 ELSE 0 END)
+															-(CASE WHEN DATENAME(dw, EPD.EndDate) = 'Saturday' THEN 1 ELSE 0 END))
+														)
+												)
+										)
+										WHEN EPD.StartDate &lt;= @pChartMonth AND @pTE_Start &gt; @pChartMonth AND
+											( (EPD.EndDate &gt;= @pChartOEM AND @pTE_End &lt; @pChartOEM) OR (EPD.EndDate &lt; @pChartOEM AND @pTE_End &lt; @pChartOEM AND EPD.EndDate &gt; @pTE_End) ) THEN
+										(
+												(		 
+														((DATEDIFF(dd, @pTE_Start, @pTE_End) + 1)-(DATEDIFF(wk, @pTE_Start, @pTE_End) * 2)
+															-(CASE WHEN DATENAME(dw, @pTE_Start) = 'Sunday'THEN 1 ELSE 0 END)
+															-(CASE WHEN DATENAME(dw, @pTE_End) = 'Saturday' THEN 1 ELSE 0 END))
+														*
+														(
+															EPD.Units / ((DATEDIFF(dd, EPD.StartDate, EPD.EndDate) + 1)-(DATEDIFF(wk, EPD.StartDate, EPD.EndDate) * 2)
+															-(CASE WHEN DATENAME(dw, EPD.StartDate) = 'Sunday'THEN 1 ELSE 0 END)
+															-(CASE WHEN DATENAME(dw, EPD.EndDate) = 'Saturday' THEN 1 ELSE 0 END))
+														)
+												)
+										)
+										WHEN EPD.StartDate &lt;= @pChartMonth AND @pTE_Start &gt; @pChartMonth AND 
+											( (EPD.EndDate &lt; @pChartOEM AND @pTE_End &gt;= @pChartOEM) OR (EPD.EndDate &lt; @pChartOEM AND @pTE_End &lt; @pChartOEM AND EPD.EndDate &lt;= @pTE_End)) THEN
+										(
+												(		 
+														((DATEDIFF(dd, @pTE_Start, EPD.EndDate) + 1)-(DATEDIFF(wk, @pTE_Start, EPD.EndDate) * 2)
+															-(CASE WHEN DATENAME(dw, @pTE_Start) = 'Sunday'THEN 1 ELSE 0 END)
+															-(CASE WHEN DATENAME(dw, EPD.EndDate) = 'Saturday' THEN 1 ELSE 0 END))
+														*
+														(
+															EPD.Units / ((DATEDIFF(dd, EPD.StartDate, EPD.EndDate) + 1)-(DATEDIFF(wk, EPD.StartDate, EPD.EndDate) * 2)
+															-(CASE WHEN DATENAME(dw, EPD.StartDate) = 'Sunday'THEN 1 ELSE 0 END)
+															-(CASE WHEN DATENAME(dw, EPD.EndDate) = 'Saturday' THEN 1 ELSE 0 END))
+														)
+												)
+										)
+										/*batch 03 */
+										WHEN EPD.StartDate &gt; @pChartMonth AND @pTE_Start &lt;= @pChartMonth AND EPD.EndDate &gt;= @pChartOEM AND @pTE_End &gt;= @pChartOEM THEN
+										(
+												(		 
+														((DATEDIFF(dd, EPD.StartDate, @pChartOEM) + 1)-(DATEDIFF(wk, EPD.StartDate, @pChartOEM) * 2)
+															-(CASE WHEN DATENAME(dw, EPD.StartDate) = 'Sunday'THEN 1 ELSE 0 END)
+															-(CASE WHEN DATENAME(dw, @pChartOEM) = 'Saturday' THEN 1 ELSE 0 END))
+														*
+														(
+															EPD.Units / ((DATEDIFF(dd, EPD.StartDate, EPD.EndDate) + 1)-(DATEDIFF(wk, EPD.StartDate, EPD.EndDate) * 2)
+															-(CASE WHEN DATENAME(dw, EPD.StartDate) = 'Sunday'THEN 1 ELSE 0 END)
+															-(CASE WHEN DATENAME(dw, EPD.EndDate) = 'Saturday' THEN 1 ELSE 0 END))
+														)
+												)
+										)
+										WHEN EPD.StartDate &gt; @pChartMonth AND @pTE_Start &lt;= @pChartMonth AND
+											( (EPD.EndDate &gt;= @pChartOEM AND @pTE_End &lt; @pChartOEM) OR (EPD.EndDate &lt; @pChartOEM AND @pTE_End &lt; @pChartOEM AND EPD.EndDate &gt; @pTE_End) ) THEN
+										(
+												(		 
+														((DATEDIFF(dd, EPD.StartDate, @pTE_End) + 1)-(DATEDIFF(wk, EPD.StartDate, @pTE_End) * 2)
+															-(CASE WHEN DATENAME(dw, EPD.StartDate) = 'Sunday'THEN 1 ELSE 0 END)
+															-(CASE WHEN DATENAME(dw, @pTE_End) = 'Saturday' THEN 1 ELSE 0 END))
+														*
+														(
+															EPD.Units / ((DATEDIFF(dd, EPD.StartDate, EPD.EndDate) + 1)-(DATEDIFF(wk, EPD.StartDate, EPD.EndDate) * 2)
+															-(CASE WHEN DATENAME(dw, EPD.StartDate) = 'Sunday'THEN 1 ELSE 0 END)
+															-(CASE WHEN DATENAME(dw, EPD.EndDate) = 'Saturday' THEN 1 ELSE 0 END))
+														)
+												)
+										)
+										WHEN EPD.StartDate &gt; @pChartMonth AND @pTE_Start &lt;= @pChartMonth AND 
+											( (EPD.EndDate &lt; @pChartOEM AND @pTE_End &gt;= @pChartOEM) OR (EPD.EndDate &lt; @pChartOEM AND @pTE_End &lt; @pChartOEM AND EPD.EndDate &lt;= @pTE_End)) THEN
+										(
+												(		 
+														((DATEDIFF(dd, EPD.StartDate, EPD.EndDate) + 1)-(DATEDIFF(wk, EPD.StartDate, EPD.EndDate) * 2)
+															-(CASE WHEN DATENAME(dw, EPD.StartDate) = 'Sunday'THEN 1 ELSE 0 END)
+															-(CASE WHEN DATENAME(dw, EPD.EndDate) = 'Saturday' THEN 1 ELSE 0 END))
+														*
+														(
+															EPD.Units / ((DATEDIFF(dd, EPD.StartDate, EPD.EndDate) + 1)-(DATEDIFF(wk, EPD.StartDate, EPD.EndDate) * 2)
+															-(CASE WHEN DATENAME(dw, EPD.StartDate) = 'Sunday'THEN 1 ELSE 0 END)
+															-(CASE WHEN DATENAME(dw, EPD.EndDate) = 'Saturday' THEN 1 ELSE 0 END))
+														)
+												)
+										)
+										/*batch 04 */
+										WHEN EPD.StartDate &gt; @pChartMonth AND @pTE_Start &gt; @pChartMonth AND EPD.StartDate &gt;= @pTE_Start AND EPD.EndDate &gt;= @pChartOEM AND @pTE_End &gt;= @pChartOEM THEN
+										(
+												(		 
+														((DATEDIFF(dd, EPD.StartDate, @pChartOEM) + 1)-(DATEDIFF(wk, EPD.StartDate, @pChartOEM) * 2)
+															-(CASE WHEN DATENAME(dw, EPD.StartDate) = 'Sunday'THEN 1 ELSE 0 END)
+															-(CASE WHEN DATENAME(dw, @pChartOEM) = 'Saturday' THEN 1 ELSE 0 END))
+														*
+														(
+															EPD.Units / ((DATEDIFF(dd, EPD.StartDate, EPD.EndDate) + 1)-(DATEDIFF(wk, EPD.StartDate, EPD.EndDate) * 2)
+															-(CASE WHEN DATENAME(dw, EPD.StartDate) = 'Sunday'THEN 1 ELSE 0 END)
+															-(CASE WHEN DATENAME(dw, EPD.EndDate) = 'Saturday' THEN 1 ELSE 0 END))
+														)
+												)
+										)
+										WHEN EPD.StartDate &gt; @pChartMonth AND @pTE_Start &gt; @pChartMonth AND EPD.StartDate &gt;= @pTE_Start AND
+											( (EPD.EndDate &gt;= @pChartOEM AND @pTE_End &lt; @pChartOEM) OR (EPD.EndDate &lt; @pChartOEM AND @pTE_End &lt; @pChartOEM AND EPD.EndDate &gt; @pTE_End) ) THEN
+										(
+												(		 
+														((DATEDIFF(dd, EPD.StartDate, @pTE_End) + 1)-(DATEDIFF(wk, EPD.StartDate, @pTE_End) * 2)
+															-(CASE WHEN DATENAME(dw, EPD.StartDate) = 'Sunday'THEN 1 ELSE 0 END)
+															-(CASE WHEN DATENAME(dw, @pTE_End) = 'Saturday' THEN 1 ELSE 0 END))
+														*
+														(
+															EPD.Units / ((DATEDIFF(dd, EPD.StartDate, EPD.EndDate) + 1)-(DATEDIFF(wk, EPD.StartDate, EPD.EndDate) * 2)
+															-(CASE WHEN DATENAME(dw, EPD.StartDate) = 'Sunday'THEN 1 ELSE 0 END)
+															-(CASE WHEN DATENAME(dw, EPD.EndDate) = 'Saturday' THEN 1 ELSE 0 END))
+														)
+												)
+										)
+										WHEN EPD.StartDate &gt; @pChartMonth AND @pTE_Start &gt; @pChartMonth AND EPD.StartDate &gt;= @pTE_Start AND
+											( (EPD.EndDate &lt; @pChartOEM AND @pTE_End &gt;= @pChartOEM) OR (EPD.EndDate &lt; @pChartOEM AND @pTE_End &lt; @pChartOEM AND EPD.EndDate &lt;= @pTE_End)) THEN
+										(
+												(		 
+														((DATEDIFF(dd, EPD.StartDate, EPD.EndDate) + 1)-(DATEDIFF(wk, EPD.StartDate, EPD.EndDate) * 2)
+															-(CASE WHEN DATENAME(dw, EPD.StartDate) = 'Sunday'THEN 1 ELSE 0 END)
+															-(CASE WHEN DATENAME(dw, EPD.EndDate) = 'Saturday' THEN 1 ELSE 0 END))
+														*
+														(
+															EPD.Units / ((DATEDIFF(dd, EPD.StartDate, EPD.EndDate) + 1)-(DATEDIFF(wk, EPD.StartDate, EPD.EndDate) * 2)
+															-(CASE WHEN DATENAME(dw, EPD.StartDate) = 'Sunday'THEN 1 ELSE 0 END)
+															-(CASE WHEN DATENAME(dw, EPD.EndDate) = 'Saturday' THEN 1 ELSE 0 END))
+														)
+												)
+										)
+										/*batch 05 */
+										WHEN EPD.StartDate &gt; @pChartMonth AND @pTE_Start &gt; @pChartMonth AND EPD.StartDate &lt; @pTE_Start AND EPD.EndDate &gt;= @pChartOEM AND @pTE_End &gt;= @pChartOEM THEN
+										(
+												(		 
+														((DATEDIFF(dd, @pTE_Start, @pChartOEM) + 1)-(DATEDIFF(wk, @pTE_Start, @pChartOEM) * 2)
+															-(CASE WHEN DATENAME(dw, @pTE_Start) = 'Sunday'THEN 1 ELSE 0 END)
+															-(CASE WHEN DATENAME(dw, @pChartOEM) = 'Saturday' THEN 1 ELSE 0 END))
+														*
+														(
+															EPD.Units / ((DATEDIFF(dd, EPD.StartDate, EPD.EndDate) + 1)-(DATEDIFF(wk, EPD.StartDate, EPD.EndDate) * 2)
+															-(CASE WHEN DATENAME(dw, EPD.StartDate) = 'Sunday'THEN 1 ELSE 0 END) 
+															-(CASE WHEN DATENAME(dw, EPD.EndDate) = 'Saturday' THEN 1 ELSE 0 END))
+														)
+												)
+										)
+										WHEN EPD.StartDate &gt; @pChartMonth AND @pTE_Start &gt; @pChartMonth AND EPD.StartDate &lt; @pTE_Start AND
+											( (EPD.EndDate &gt;= @pChartOEM AND @pTE_End &lt; @pChartOEM) OR (EPD.EndDate &lt; @pChartOEM AND @pTE_End &lt; @pChartOEM AND EPD.EndDate &gt; @pTE_End) ) THEN
+										(
+												(		 
+														((DATEDIFF(dd, @pTE_Start, @pTE_End) + 1)-(DATEDIFF(wk, @pTE_Start, @pTE_End) * 2)
+															-(CASE WHEN DATENAME(dw,@pTE_Start) = 'Sunday'THEN 1 ELSE 0 END)
+															-(CASE WHEN DATENAME(dw, @pTE_End) = 'Saturday' THEN 1 ELSE 0 END))
+														*
+														(
+															EPD.Units / ((DATEDIFF(dd, EPD.StartDate, EPD.EndDate) + 1)-(DATEDIFF(wk, EPD.StartDate, EPD.EndDate) * 2)
+															-(CASE WHEN DATENAME(dw, EPD.StartDate) = 'Sunday'THEN 1 ELSE 0 END)
+															-(CASE WHEN DATENAME(dw, EPD.EndDate) = 'Saturday' THEN 1 ELSE 0 END))
+														)
+												)
+										)
+										WHEN EPD.StartDate &gt; @pChartMonth AND @pTE_Start &gt; @pChartMonth AND EPD.StartDate &lt; @pTE_Start AND
+											( (EPD.EndDate &lt; @pChartOEM AND @pTE_End &gt;= @pChartOEM) OR (EPD.EndDate &lt; @pChartOEM AND @pTE_End &lt; @pChartOEM AND EPD.EndDate &lt;= @pTE_End)) THEN
+										(
+												(		 
+														((DATEDIFF(dd, @pTE_Start, EPD.EndDate) + 1)-(DATEDIFF(wk, @pTE_Start, EPD.EndDate) * 2)
+															-(CASE WHEN DATENAME(dw, @pTE_Start) = 'Sunday'THEN 1 ELSE 0 END)
+															-(CASE WHEN DATENAME(dw, EPD.EndDate) = 'Saturday' THEN 1 ELSE 0 END))
+														*
+														(
+															EPD.Units / ((DATEDIFF(dd, EPD.StartDate, EPD.EndDate) + 1)-(DATEDIFF(wk, EPD.StartDate, EPD.EndDate) * 2)
+															-(CASE WHEN DATENAME(dw, EPD.StartDate) = 'Sunday'THEN 1 ELSE 0 END)
+															-(CASE WHEN DATENAME(dw, EPD.EndDate) = 'Saturday' THEN 1 ELSE 0 END))
+														)
+												)
+										)
+										ELSE
+											0
+								END
+						)
+					FROM
+						EmployeeProjectData EPD
+					WHERE
+						EPD.StartDate IS NOT NULL AND EPD.EndDate IS NOT NULL AND EPD.StartDate &lt;= @pChartOEM AND EPD.StartDate &lt;= @pTE_End AND EPD.EndDate &gt;= @pChartMonth AND EPD.EndDate &gt;= @pTE_Start AND
+						EPD.IsExpense = 0 AND EPD.Project_ID = @pProject_ID AND EPD.Units &lt;&gt; 0
+							AND 
+						(
+							(EPD.IsEmployeeGroup = 0 AND EPD.Employee_ID = @pEmployee_ID)
+									OR
+							(EPD.IsEmployeeGroup &lt;&gt; 0 AND EXISTS (SELECT * FROM GroupsDetail GPD WHERE GPD.Group_ID = EPD.Employee_ID AND GPD.Entity_ID = @pEmployee_ID))
+						)	AND
+						 (((DATEDIFF(dd, EPD.StartDate, EPD.EndDate) + 1)-(DATEDIFF(wk, EPD.StartDate, EPD.EndDate) * 2)-(CASE WHEN DATENAME(dw, EPD.StartDate) = 'Sunday' THEN 1 ELSE 0 END) -(CASE WHEN DATENAME(dw, EPD.EndDate) = 'Saturday' THEN 1 ELSE 0 END)) &lt;&gt; 0)
+							AND
+						(
+							(EPD.IsItemGroup = 0 AND EXISTS (SELECT AC.Activity_ID FROM #VV_AC AC WHERE AC.Activity_ID = EPD.Item_ID))
+								OR
+							EPD.IsItemGroup &lt;&gt; 0
+						)
+		),0.00);
+
+		SET @pHrs_TD = ISNULL((SELECT SUM(VT01a.Hrs_Cur) FROM #VV_T01 VT01a WHERE VT01a.Employee_ID = @pEmployee_ID AND VT01a.Project_ID = @pProject_ID AND VT01a.DataTbl = 'Allocated' AND VT01a.ChartMonth &lt; @pChartMonth),0.00)
+
+		UPDATE #VV_T01 
+
+		SET 
+			#VV_T01.Hrs_Cur = @pHrs_Cur, 
+			#VV_T01.Hrs_TD = @pHrs_Cur + @pHrs_TD
+		WHERE
+			#VV_T01.ChartMonth = @pChartMonth AND 
+			#VV_T01.ChartOEM = @pChartOEM AND
+			#VV_T01.TE_Start = @pTE_Start AND 
+			#VV_T01.TE_End = @pTE_End AND 
+			#VV_T01.EmployeeID = @pEmployeeID AND
+			#VV_T01.Employee_ID = @pEmployee_ID AND
+			#VV_T01.ProjectID = @pProjectID AND
+			#VV_T01.Project_ID = @pProject_ID AND
+			#VV_T01.DataTbl = 'Allocated'
+
+		DELETE #VV_T02
+		WHERE
+			#VV_T02.ChartMonth = @pChartMonth AND 
+			#VV_T02.ChartOEM = @pChartOEM AND
+			#VV_T02.TE_Start = @pTE_Start AND 
+			#VV_T02.TE_End = @pTE_End AND 
+			#VV_T02.EmployeeID = @pEmployeeID AND
+			#VV_T02.Employee_ID = @pEmployee_ID AND
+			#VV_T02.ProjectID = @pProjectID AND
+			#VV_T02.Project_ID = @pProject_ID 
+END;
+
+SELECT * FROM #VV_T01 VT01 ORDER BY VT01.ChartMonth, VT01.ChartOEM, VT01.TE_Start, VT01.EmployeeID, VT01.DataTbl</CommandText>
+      </Query>
+      <Fields>
+        <Field Name="ChartMonth">
+          <DataField>ChartMonth</DataField>
+          <rd:TypeName>System.DateTime</rd:TypeName>
+        </Field>
+        <Field Name="ChartOEM">
+          <DataField>ChartOEM</DataField>
+          <rd:TypeName>System.DateTime</rd:TypeName>
+        </Field>
+        <Field Name="TE_Start">
+          <DataField>TE_Start</DataField>
+          <rd:TypeName>System.DateTime</rd:TypeName>
+        </Field>
+        <Field Name="TE_End">
+          <DataField>TE_End</DataField>
+          <rd:TypeName>System.DateTime</rd:TypeName>
+        </Field>
+        <Field Name="EmployeeID">
+          <DataField>EmployeeID</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="Employee_ID">
+          <DataField>Employee_ID</DataField>
+          <rd:TypeName>System.Guid</rd:TypeName>
+        </Field>
+        <Field Name="ProjectID">
+          <DataField>ProjectID</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="Project_ID">
+          <DataField>Project_ID</DataField>
+          <rd:TypeName>System.Guid</rd:TypeName>
+        </Field>
+        <Field Name="Hrs_Cur">
+          <DataField>Hrs_Cur</DataField>
+          <rd:TypeName>System.Decimal</rd:TypeName>
+        </Field>
+        <Field Name="Hrs_TD">
+          <DataField>Hrs_TD</DataField>
+          <rd:TypeName>System.Decimal</rd:TypeName>
+        </Field>
+        <Field Name="DataTbl">
+          <DataField>DataTbl</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+      </Fields>
+    </DataSet>
+    <DataSet Name="BQE_DS_Filters">
+      <Query>
+        <DataSourceName>BQE_GlobalDataSource</DataSourceName>
+        <QueryParameters>
+          <QueryParameter Name="@pMemorizedReportID">
+            <Value>=Parameters!pMemorizedReportID.Value</Value>
+          </QueryParameter>
+          <QueryParameter Name="@pTimeOffset">
+            <Value>=Parameters!pTimeOffset.Value</Value>
+          </QueryParameter>
+        </QueryParameters>
+        <CommandType>StoredProcedure</CommandType>
+        <CommandText>BQE_DS_FiltersWithOffset</CommandText>
+      </Query>
+      <Fields>
+        <Field Name="Entity_ID">
+          <DataField>Entity_ID</DataField>
+          <rd:TypeName>System.Guid</rd:TypeName>
+        </Field>
+        <Field Name="ReportFilterName">
+          <DataField>ReportFilterName</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="StartValue">
+          <DataField>StartValue</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="EndValue">
+          <DataField>EndValue</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="Operator">
+          <DataField>Operator</DataField>
+          <rd:TypeName>System.Int16</rd:TypeName>
+        </Field>
+        <Field Name="StartValueDate">
+          <DataField>StartValueDate</DataField>
+          <rd:TypeName>System.DateTime</rd:TypeName>
+        </Field>
+        <Field Name="fCount">
+          <DataField>fCount</DataField>
+          <rd:TypeName>System.Int32</rd:TypeName>
+        </Field>
+        <Field Name="EndValueDate">
+          <DataField>EndValueDate</DataField>
+          <rd:TypeName>System.DateTime</rd:TypeName>
+        </Field>
+        <Field Name="RowNumber">
+          <DataField>RowNumber</DataField>
+          <rd:TypeName>System.Int64</rd:TypeName>
+        </Field>
+        <Field Name="Type">
+          <DataField>Type</DataField>
+          <rd:TypeName>System.Int16</rd:TypeName>
+        </Field>
+        <Field Name="ApiFilter_ID">
+          <DataField>ApiFilter_ID</DataField>
+          <rd:UserDefined>true</rd:UserDefined>
+        </Field>
+        <Field Name="ApiFilterDetail_ID">
+          <DataField>ApiFilterDetail_ID</DataField>
+          <rd:UserDefined>true</rd:UserDefined>
+        </Field>
+        <Field Name="CustomFilterName">
+          <DataField>CustomFilterName</DataField>
+          <rd:UserDefined>true</rd:UserDefined>
+        </Field>
+        <Field Name="CustomFilterValue">
+          <DataField>CustomFilterValue</DataField>
+          <rd:UserDefined>true</rd:UserDefined>
+        </Field>
+        <Field Name="Conjunction">
+          <DataField>Conjunction</DataField>
+          <rd:UserDefined>true</rd:UserDefined>
+        </Field>
+        <Field Name="SortOrder">
+          <DataField>SortOrder</DataField>
+          <rd:UserDefined>true</rd:UserDefined>
+        </Field>
+        <Field Name="ValueString">
+          <DataField>ValueString</DataField>
+          <rd:UserDefined>true</rd:UserDefined>
+        </Field>
+        <Field Name="DisplayMore">
+          <DataField>DisplayMore</DataField>
+          <rd:UserDefined>true</rd:UserDefined>
+        </Field>
+        <Field Name="FirstFilterDetailId">
+          <DataField>FirstFilterDetailId</DataField>
+          <rd:UserDefined>true</rd:UserDefined>
+        </Field>
+      </Fields>
+    </DataSet>
+    <DataSet Name="BQE_DS_CustomLabels">
+      <Query>
+        <DataSourceName>BQE_GlobalDataSource</DataSourceName>
+        <QueryParameters>
+          <QueryParameter Name="@pTimeOffset">
+            <Value>=Parameters!pTimeOffset.Value</Value>
+          </QueryParameter>
+        </QueryParameters>
+        <CommandText>SELECT        EntityType, cFieldName, cFieldCaption, cFieldMask
+,CONVERT(DATE,dbo.BQE_UDF_GetStartDateWithOffset( 1,GETDATE(),@pTimeOffset)) ConvertedTimeZone
+FROM            CustomLabel where EntityType IN(6,9,16,21,1,8) and cFieldName in ('Caption','B-Hrs')</CommandText>
+      </Query>
+      <Fields>
+        <Field Name="EntityType">
+          <DataField>EntityType</DataField>
+          <rd:TypeName>System.Int32</rd:TypeName>
+        </Field>
+        <Field Name="cFieldName">
+          <DataField>cFieldName</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="cFieldCaption">
+          <DataField>cFieldCaption</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="cFieldMask">
+          <DataField>cFieldMask</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="ConvertedTimeZone">
+          <DataField>ConvertedTimeZone</DataField>
+          <rd:TypeName>System.DateTime</rd:TypeName>
+        </Field>
+      </Fields>
+    </DataSet>
+  </DataSets>
+  <ReportSections>
+    <ReportSection>
+      <Body>
+        <ReportItems>
+          <Tablix Name="Tablix4">
+            <TablixBody>
+              <TablixColumns>
+                <TablixColumn>
+                  <Width>10.2in</Width>
+                </TablixColumn>
+              </TablixColumns>
+              <TablixRows>
+                <TablixRow>
+                  <Height>0.25in</Height>
+                  <TablixCells>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Textbox20">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>FILTERS USED :</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>9pt</FontSize>
+                                    <FontWeight>SemiBold</FontWeight>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style />
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>Textbox12</rd:DefaultName>
+                          <DataElementOutput>NoOutput</DataElementOutput>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>None</Style>
+                            </Border>
+                            <VerticalAlign>=IIF(Globals!RenderFormat.Name="EXCELOPENXML","Default","Middle")</VerticalAlign>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                  </TablixCells>
+                </TablixRow>
+                <TablixRow>
+                  <Height>0.2in</Height>
+                  <TablixCells>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Textbox22">
+                          <CanGrow>true</CanGrow>
+                          <CanShrink>true</CanShrink>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=IIF(ISNOTHING(Fields!FirstFilterDetailId.Value), Fields!Conjunction.Value &amp; " ", "")</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                  </Style>
+                                </TextRun>
+                                <TextRun>
+                                  <Value>=Fields!CustomFilterName.Value</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <FontWeight>SemiBold</FontWeight>
+                                  </Style>
+                                </TextRun>
+                                <TextRun>
+                                  <Value>=IIF(Fields!Type.Value = 1 And Fields!Operator.Value = 9, Fields!StartValueDate.Value, "")</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <Format>d</Format>
+                                    <Language>=Parameters!pRegionalCulture.Value</Language>
+                                  </Style>
+                                </TextRun>
+                                <TextRun>
+                                  <Value>=IIF(Fields!Type.Value = 1 And Fields!Operator.Value = 9, " To ", "")</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                  </Style>
+                                </TextRun>
+                                <TextRun>
+                                  <Value>=IIF(Fields!Type.Value = 1 And Fields!Operator.Value = 9, Fields!EndValueDate.Value, "")</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <Format>d</Format>
+                                    <Language>=Parameters!pRegionalCulture.Value</Language>
+                                  </Style>
+                                </TextRun>
+                                <TextRun>
+                                  <Value>=IIF(ISNOTHING(Fields!fCount.Value), Fields!CustomFilterValue.Value, Fields!ValueString.Value)</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                  </Style>
+                                </TextRun>
+                                <TextRun>
+                                  <Value>=Fields!DisplayMore.Value</Value>
+                                  <Style>
+                                    <FontStyle>Italic</FontStyle>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <Color>DimGray</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style />
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>Textbox10</rd:DefaultName>
+                          <DataElementOutput>NoOutput</DataElementOutput>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>None</Style>
+                            </Border>
+                            <VerticalAlign>=IIF(Globals!RenderFormat.Name="EXCELOPENXML","Default","Bottom")</VerticalAlign>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                  </TablixCells>
+                </TablixRow>
+              </TablixRows>
+            </TablixBody>
+            <TablixColumnHierarchy>
+              <TablixMembers>
+                <TablixMember>
+                  <HideIfNoRows>true</HideIfNoRows>
+                </TablixMember>
+              </TablixMembers>
+            </TablixColumnHierarchy>
+            <TablixRowHierarchy>
+              <TablixMembers>
+                <TablixMember>
+                  <KeepWithGroup>After</KeepWithGroup>
+                </TablixMember>
+                <TablixMember>
+                  <Group Name="SortOrder">
+                    <GroupExpressions>
+                      <GroupExpression>=Fields!SortOrder.Value</GroupExpression>
+                    </GroupExpressions>
+                  </Group>
+                  <SortExpressions>
+                    <SortExpression>
+                      <Value>=Fields!SortOrder.Value</Value>
+                    </SortExpression>
+                  </SortExpressions>
+                  <TablixMembers>
+                    <TablixMember>
+                      <Group Name="Details2" />
+                    </TablixMember>
+                  </TablixMembers>
+                </TablixMember>
+              </TablixMembers>
+            </TablixRowHierarchy>
+            <RepeatColumnHeaders>true</RepeatColumnHeaders>
+            <RepeatRowHeaders>true</RepeatRowHeaders>
+            <FixedColumnHeaders>true</FixedColumnHeaders>
+            <FixedRowHeaders>true</FixedRowHeaders>
+            <DataSetName>BQE_DS_Filters</DataSetName>
+            <Top>0.02778in</Top>
+            <Left>0.4in</Left>
+            <Height>0.45in</Height>
+            <Width>10.2in</Width>
+            <Style>
+              <Border>
+                <Style>None</Style>
+              </Border>
+            </Style>
+          </Tablix>
+          <Textbox Name="Textbox11">
+            <CanGrow>true</CanGrow>
+            <KeepTogether>true</KeepTogether>
+            <Paragraphs>
+              <Paragraph>
+                <TextRuns>
+                  <TextRun>
+                    <Value />
+                    <Style />
+                  </TextRun>
+                </TextRuns>
+                <Style />
+              </Paragraph>
+            </Paragraphs>
+            <rd:DefaultName>Textbox11</rd:DefaultName>
+            <Top>0.02778in</Top>
+            <Left>10.61389in</Left>
+            <Height>0.25in</Height>
+            <Width>0.01042in</Width>
+            <ZIndex>1</ZIndex>
+            <Style>
+              <Border>
+                <Style>None</Style>
+              </Border>
+              <PaddingLeft>2pt</PaddingLeft>
+              <PaddingRight>2pt</PaddingRight>
+              <PaddingTop>2pt</PaddingTop>
+              <PaddingBottom>2pt</PaddingBottom>
+            </Style>
+          </Textbox>
+          <Tablix Name="Tablix1">
+            <TablixCorner>
+              <TablixCornerRows>
+                <TablixCornerRow>
+                  <TablixCornerCell>
+                    <CellContents>
+                      <Textbox Name="Textbox9">
+                        <CanGrow>true</CanGrow>
+                        <KeepTogether>true</KeepTogether>
+                        <Paragraphs>
+                          <Paragraph>
+                            <TextRuns>
+                              <TextRun>
+                                <Value>Project ID</Value>
+                                <Style>
+                                  <FontFamily>Open Sans</FontFamily>
+                                  <FontSize>8pt</FontSize>
+                                  <FontWeight>Bold</FontWeight>
+                                </Style>
+                              </TextRun>
+                            </TextRuns>
+                            <Style />
+                          </Paragraph>
+                        </Paragraphs>
+                        <rd:DefaultName>Textbox9</rd:DefaultName>
+                        <Style>
+                          <Border>
+                            <Color>LightGrey</Color>
+                            <Style>Solid</Style>
+                          </Border>
+                          <VerticalAlign>Middle</VerticalAlign>
+                          <PaddingLeft>2pt</PaddingLeft>
+                          <PaddingRight>2pt</PaddingRight>
+                          <PaddingTop>2pt</PaddingTop>
+                          <PaddingBottom>2pt</PaddingBottom>
+                        </Style>
+                      </Textbox>
+                    </CellContents>
+                  </TablixCornerCell>
+                  <TablixCornerCell>
+                    <CellContents>
+                      <Textbox Name="Textbox8">
+                        <CanGrow>true</CanGrow>
+                        <KeepTogether>true</KeepTogether>
+                        <Paragraphs>
+                          <Paragraph>
+                            <TextRuns>
+                              <TextRun>
+                                <Value>Month</Value>
+                                <Style>
+                                  <FontFamily>Open Sans</FontFamily>
+                                  <FontSize>8pt</FontSize>
+                                  <FontWeight>Bold</FontWeight>
+                                </Style>
+                              </TextRun>
+                            </TextRuns>
+                            <Style>
+                              <TextAlign>Center</TextAlign>
+                            </Style>
+                          </Paragraph>
+                        </Paragraphs>
+                        <rd:DefaultName>Textbox8</rd:DefaultName>
+                        <Style>
+                          <Border>
+                            <Color>LightGrey</Color>
+                            <Style>Solid</Style>
+                          </Border>
+                          <VerticalAlign>Middle</VerticalAlign>
+                          <PaddingLeft>2pt</PaddingLeft>
+                          <PaddingRight>2pt</PaddingRight>
+                          <PaddingTop>2pt</PaddingTop>
+                          <PaddingBottom>2pt</PaddingBottom>
+                        </Style>
+                      </Textbox>
+                    </CellContents>
+                  </TablixCornerCell>
+                </TablixCornerRow>
+              </TablixCornerRows>
+            </TablixCorner>
+            <TablixBody>
+              <TablixColumns>
+                <TablixColumn>
+                  <Width>0.65in</Width>
+                </TablixColumn>
+                <TablixColumn>
+                  <Width>0.65in</Width>
+                </TablixColumn>
+                <TablixColumn>
+                  <Width>0.65in</Width>
+                </TablixColumn>
+                <TablixColumn>
+                  <Width>0.65in</Width>
+                </TablixColumn>
+              </TablixColumns>
+              <TablixRows>
+                <TablixRow>
+                  <Height>0.35417in</Height>
+                  <TablixCells>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Textbox17">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>Billable</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>7pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Right</TextAlign>
+                              </Style>
+                            </Paragraph>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>(In Month)</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>7pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Right</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>Textbox17</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Textbox18">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>Billable</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>7pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Right</TextAlign>
+                              </Style>
+                            </Paragraph>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>(To Date)</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>7pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Right</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>Textbox17</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <BackgroundColor>WhiteSmoke</BackgroundColor>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Textbox21">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>Billable</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>7pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Right</TextAlign>
+                              </Style>
+                            </Paragraph>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>(In Month)</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>7pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Right</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>Textbox17</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <BackgroundColor>#dedeff</BackgroundColor>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Textbox23">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>Billable</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>7pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Right</TextAlign>
+                              </Style>
+                            </Paragraph>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>(To Date)</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>7pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Right</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>Textbox17</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <BackgroundColor>#dedeff</BackgroundColor>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                  </TablixCells>
+                </TablixRow>
+                <TablixRow>
+                  <Height>0.2in</Height>
+                  <TablixCells>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Textbox38">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value />
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <Color>=IIF(Me.Value = 0, "Silver", "Black")</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Right</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>Textbox38</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Textbox39">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value />
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <Color>=IIF(Me.Value = 0, "Silver", "Black")</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Right</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>Textbox39</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <BackgroundColor>WhiteSmoke</BackgroundColor>
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Textbox40">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value />
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <Color>=IIF(Me.Value = 0, "Silver", "Black")</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Right</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>Textbox40</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <BackgroundColor>#dedeff</BackgroundColor>
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Textbox41">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value />
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <Color>=IIF(Me.Value = 0, "Silver", "Black")</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Right</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>Textbox41</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <BackgroundColor>#dedeff</BackgroundColor>
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                  </TablixCells>
+                </TablixRow>
+                <TablixRow>
+                  <Height>0.2in</Height>
+                  <TablixCells>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Hrs_Cur">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Sum(Fields!Hrs_Cur.Value)</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <Format>N0</Format>
+                                    <Color>=IIF(Me.Value = 0, "Silver", "Black")</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Right</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>Hrs_Cur</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>1pt</PaddingTop>
+                            <PaddingBottom>1pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Hrs_TD">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Sum(Fields!Hrs_TD.Value)</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <Format>N0</Format>
+                                    <Color>=IIF(Me.Value = 0, "Silver", "Black")</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Right</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>Hrs_TD</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <BackgroundColor>WhiteSmoke</BackgroundColor>
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>1pt</PaddingTop>
+                            <PaddingBottom>1pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Hrs_Cur1">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Sum(Fields!Hrs_Cur.Value)</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <Format>N0</Format>
+                                    <Color>=IIF(Me.Value = 0, "Silver", "Black")</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Right</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>Hrs_Cur1</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <BackgroundColor>#dedeff</BackgroundColor>
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>1pt</PaddingTop>
+                            <PaddingBottom>1pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Hrs_TD1">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Sum(Fields!Hrs_TD.Value)</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <Format>N0</Format>
+                                    <Color>=IIF(Me.Value = 0, "Silver", "Black")</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Right</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>Hrs_TD1</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <BackgroundColor>#dedeff</BackgroundColor>
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>1pt</PaddingTop>
+                            <PaddingBottom>1pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                  </TablixCells>
+                </TablixRow>
+                <TablixRow>
+                  <Height>0.15in</Height>
+                  <TablixCells>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Textbox26">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value />
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <Color>=IIF(Me.Value = 0, "Silver", "Black")</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Right</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>Textbox26</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <BackgroundColor>Silver</BackgroundColor>
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Textbox27">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value />
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <Color>=IIF(Me.Value = 0, "Silver", "Black")</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Right</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>Textbox27</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <BackgroundColor>Silver</BackgroundColor>
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Textbox32">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value />
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <Color>=IIF(Me.Value = 0, "Silver", "Black")</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Right</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>Textbox32</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <BackgroundColor>Silver</BackgroundColor>
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Textbox35">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value />
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <Color>=IIF(Me.Value = 0, "Silver", "Black")</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Right</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>Textbox35</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <BackgroundColor>Silver</BackgroundColor>
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                  </TablixCells>
+                </TablixRow>
+              </TablixRows>
+            </TablixBody>
+            <TablixColumnHierarchy>
+              <TablixMembers>
+                <TablixMember>
+                  <Group Name="EmployeeID">
+                    <GroupExpressions>
+                      <GroupExpression>=Fields!EmployeeID.Value</GroupExpression>
+                    </GroupExpressions>
+                  </Group>
+                  <SortExpressions>
+                    <SortExpression>
+                      <Value>=Fields!EmployeeID.Value</Value>
+                    </SortExpression>
+                  </SortExpressions>
+                  <TablixHeader>
+                    <Size>0.25in</Size>
+                    <CellContents>
+                      <Textbox Name="EmployeeID">
+                        <CanGrow>true</CanGrow>
+                        <KeepTogether>true</KeepTogether>
+                        <Paragraphs>
+                          <Paragraph>
+                            <TextRuns>
+                              <TextRun>
+                                <Value>=Fields!EmployeeID.Value</Value>
+                                <Style>
+                                  <FontFamily>Open Sans</FontFamily>
+                                  <FontSize>8pt</FontSize>
+                                  <FontWeight>Bold</FontWeight>
+                                </Style>
+                              </TextRun>
+                            </TextRuns>
+                            <Style>
+                              <TextAlign>Center</TextAlign>
+                            </Style>
+                          </Paragraph>
+                        </Paragraphs>
+                        <rd:DefaultName>EmployeeID</rd:DefaultName>
+                        <Style>
+                          <Border>
+                            <Color>LightGrey</Color>
+                            <Style>Solid</Style>
+                          </Border>
+                          <VerticalAlign>Middle</VerticalAlign>
+                          <PaddingLeft>2pt</PaddingLeft>
+                          <PaddingRight>2pt</PaddingRight>
+                          <PaddingTop>2pt</PaddingTop>
+                          <PaddingBottom>2pt</PaddingBottom>
+                        </Style>
+                      </Textbox>
+                    </CellContents>
+                  </TablixHeader>
+                  <TablixMembers>
+                    <TablixMember />
+                    <TablixMember />
+                  </TablixMembers>
+                </TablixMember>
+                <TablixMember>
+                  <TablixHeader>
+                    <Size>0.25in</Size>
+                    <CellContents>
+                      <Textbox Name="Textbox24">
+                        <CanGrow>true</CanGrow>
+                        <KeepTogether>true</KeepTogether>
+                        <Paragraphs>
+                          <Paragraph>
+                            <TextRuns>
+                              <TextRun>
+                                <Value>All Employees</Value>
+                                <Style>
+                                  <FontFamily>Open Sans</FontFamily>
+                                  <FontSize>8pt</FontSize>
+                                  <FontWeight>Bold</FontWeight>
+                                </Style>
+                              </TextRun>
+                            </TextRuns>
+                            <Style>
+                              <TextAlign>Center</TextAlign>
+                            </Style>
+                          </Paragraph>
+                        </Paragraphs>
+                        <rd:DefaultName>Textbox24</rd:DefaultName>
+                        <Style>
+                          <Border>
+                            <Color>LightGrey</Color>
+                            <Style>Solid</Style>
+                          </Border>
+                          <BackgroundColor>#dedeff</BackgroundColor>
+                          <VerticalAlign>Middle</VerticalAlign>
+                          <PaddingLeft>2pt</PaddingLeft>
+                          <PaddingRight>2pt</PaddingRight>
+                          <PaddingTop>2pt</PaddingTop>
+                          <PaddingBottom>2pt</PaddingBottom>
+                        </Style>
+                      </Textbox>
+                    </CellContents>
+                  </TablixHeader>
+                  <TablixMembers>
+                    <TablixMember />
+                    <TablixMember />
+                  </TablixMembers>
+                </TablixMember>
+              </TablixMembers>
+            </TablixColumnHierarchy>
+            <TablixRowHierarchy>
+              <TablixMembers>
+                <TablixMember>
+                  <Group Name="ProjectID">
+                    <GroupExpressions>
+                      <GroupExpression>=Fields!ProjectID.Value</GroupExpression>
+                    </GroupExpressions>
+                  </Group>
+                  <SortExpressions>
+                    <SortExpression>
+                      <Value>=Fields!ProjectID.Value</Value>
+                    </SortExpression>
+                  </SortExpressions>
+                  <TablixHeader>
+                    <Size>1.27083in</Size>
+                    <CellContents>
+                      <Textbox Name="ProjectID">
+                        <CanGrow>true</CanGrow>
+                        <KeepTogether>true</KeepTogether>
+                        <Paragraphs>
+                          <Paragraph>
+                            <TextRuns>
+                              <TextRun>
+                                <Value>=Fields!ProjectID.Value</Value>
+                                <Style>
+                                  <FontFamily>Open Sans</FontFamily>
+                                  <FontSize>8pt</FontSize>
+                                </Style>
+                              </TextRun>
+                            </TextRuns>
+                            <Style />
+                          </Paragraph>
+                        </Paragraphs>
+                        <rd:DefaultName>ProjectID</rd:DefaultName>
+                        <Style>
+                          <Border>
+                            <Color>LightGrey</Color>
+                            <Style>Solid</Style>
+                          </Border>
+                          <PaddingLeft>2pt</PaddingLeft>
+                          <PaddingRight>2pt</PaddingRight>
+                          <PaddingTop>2pt</PaddingTop>
+                          <PaddingBottom>2pt</PaddingBottom>
+                        </Style>
+                      </Textbox>
+                    </CellContents>
+                  </TablixHeader>
+                  <TablixMembers>
+                    <TablixMember>
+                      <TablixHeader>
+                        <Size>1in</Size>
+                        <CellContents>
+                          <Textbox Name="Textbox16">
+                            <CanGrow>true</CanGrow>
+                            <KeepTogether>true</KeepTogether>
+                            <Paragraphs>
+                              <Paragraph>
+                                <TextRuns>
+                                  <TextRun>
+                                    <Value />
+                                    <Style>
+                                      <FontFamily>Open Sans</FontFamily>
+                                      <FontSize>8pt</FontSize>
+                                    </Style>
+                                  </TextRun>
+                                </TextRuns>
+                                <Style />
+                              </Paragraph>
+                            </Paragraphs>
+                            <rd:DefaultName>Textbox16</rd:DefaultName>
+                            <Style>
+                              <Border>
+                                <Color>LightGrey</Color>
+                                <Style>Solid</Style>
+                              </Border>
+                              <PaddingLeft>2pt</PaddingLeft>
+                              <PaddingRight>2pt</PaddingRight>
+                              <PaddingTop>2pt</PaddingTop>
+                              <PaddingBottom>2pt</PaddingBottom>
+                            </Style>
+                          </Textbox>
+                        </CellContents>
+                      </TablixHeader>
+                    </TablixMember>
+                    <TablixMember>
+                      <Group Name="DataTbl1">
+                        <GroupExpressions>
+                          <GroupExpression>=Fields!DataTbl.Value</GroupExpression>
+                        </GroupExpressions>
+                      </Group>
+                      <SortExpressions>
+                        <SortExpression>
+                          <Value>=Fields!DataTbl.Value</Value>
+                          <Direction>Descending</Direction>
+                        </SortExpression>
+                      </SortExpressions>
+                      <TablixMembers>
+                        <TablixMember>
+                          <TablixHeader>
+                            <Size>1in</Size>
+                            <CellContents>
+                              <Textbox Name="DataTbl">
+                                <CanGrow>true</CanGrow>
+                                <KeepTogether>true</KeepTogether>
+                                <Paragraphs>
+                                  <Paragraph>
+                                    <TextRuns>
+                                      <TextRun>
+                                        <Value>=IIF(Fields!DataTbl.Value = "Allocated", "Planned", Fields!DataTbl.Value)</Value>
+                                        <Style>
+                                          <FontFamily>Open Sans</FontFamily>
+                                          <FontSize>8pt</FontSize>
+                                          <FontWeight>Bold</FontWeight>
+                                        </Style>
+                                      </TextRun>
+                                    </TextRuns>
+                                    <Style />
+                                  </Paragraph>
+                                </Paragraphs>
+                                <rd:DefaultName>DataTbl</rd:DefaultName>
+                                <Style>
+                                  <Border>
+                                    <Color>LightGrey</Color>
+                                    <Style>Solid</Style>
+                                  </Border>
+                                  <PaddingLeft>2pt</PaddingLeft>
+                                  <PaddingRight>2pt</PaddingRight>
+                                  <PaddingTop>1pt</PaddingTop>
+                                  <PaddingBottom>1pt</PaddingBottom>
+                                </Style>
+                              </Textbox>
+                            </CellContents>
+                          </TablixHeader>
+                          <KeepWithGroup>After</KeepWithGroup>
+                        </TablixMember>
+                        <TablixMember>
+                          <Group Name="ChartMonth">
+                            <GroupExpressions>
+                              <GroupExpression>=Fields!ChartMonth.Value</GroupExpression>
+                            </GroupExpressions>
+                          </Group>
+                          <SortExpressions>
+                            <SortExpression>
+                              <Value>=Fields!ChartMonth.Value</Value>
+                            </SortExpression>
+                          </SortExpressions>
+                          <TablixHeader>
+                            <Size>1in</Size>
+                            <CellContents>
+                              <Textbox Name="ChartMonth">
+                                <CanGrow>true</CanGrow>
+                                <KeepTogether>true</KeepTogether>
+                                <Paragraphs>
+                                  <Paragraph>
+                                    <TextRuns>
+                                      <TextRun>
+                                        <Value>=Fields!ChartMonth.Value</Value>
+                                        <Style>
+                                          <FontFamily>Open Sans</FontFamily>
+                                          <FontSize>8pt</FontSize>
+                                          <Format>y</Format>
+                                        </Style>
+                                      </TextRun>
+                                    </TextRuns>
+                                    <Style />
+                                  </Paragraph>
+                                </Paragraphs>
+                                <rd:DefaultName>ChartMonth</rd:DefaultName>
+                                <Style>
+                                  <Border>
+                                    <Color>LightGrey</Color>
+                                    <Style>Solid</Style>
+                                  </Border>
+                                  <PaddingLeft>2pt</PaddingLeft>
+                                  <PaddingRight>2pt</PaddingRight>
+                                  <PaddingTop>1pt</PaddingTop>
+                                  <PaddingBottom>1pt</PaddingBottom>
+                                </Style>
+                              </Textbox>
+                            </CellContents>
+                          </TablixHeader>
+                        </TablixMember>
+                        <TablixMember>
+                          <TablixHeader>
+                            <Size>1in</Size>
+                            <CellContents>
+                              <Textbox Name="Textbox10">
+                                <CanGrow>true</CanGrow>
+                                <KeepTogether>true</KeepTogether>
+                                <Paragraphs>
+                                  <Paragraph>
+                                    <TextRuns>
+                                      <TextRun>
+                                        <Value />
+                                        <Style>
+                                          <FontFamily>Open Sans</FontFamily>
+                                          <FontSize>8pt</FontSize>
+                                        </Style>
+                                      </TextRun>
+                                    </TextRuns>
+                                    <Style />
+                                  </Paragraph>
+                                </Paragraphs>
+                                <rd:DefaultName>Textbox10</rd:DefaultName>
+                                <Style>
+                                  <Border>
+                                    <Color>LightGrey</Color>
+                                    <Style>Solid</Style>
+                                  </Border>
+                                  <BackgroundColor>Silver</BackgroundColor>
+                                  <PaddingLeft>2pt</PaddingLeft>
+                                  <PaddingRight>2pt</PaddingRight>
+                                  <PaddingTop>2pt</PaddingTop>
+                                  <PaddingBottom>2pt</PaddingBottom>
+                                </Style>
+                              </Textbox>
+                            </CellContents>
+                          </TablixHeader>
+                          <KeepWithGroup>Before</KeepWithGroup>
+                        </TablixMember>
+                      </TablixMembers>
+                    </TablixMember>
+                  </TablixMembers>
+                  <KeepTogether>true</KeepTogether>
+                </TablixMember>
+              </TablixMembers>
+            </TablixRowHierarchy>
+            <RepeatColumnHeaders>true</RepeatColumnHeaders>
+            <RepeatRowHeaders>true</RepeatRowHeaders>
+            <FixedColumnHeaders>true</FixedColumnHeaders>
+            <FixedRowHeaders>true</FixedRowHeaders>
+            <DataSetName>BQE_DS_Time</DataSetName>
+            <Top>0.50556in</Top>
+            <Left>0.4in</Left>
+            <Height>1.15417in</Height>
+            <Width>4.87083in</Width>
+            <ZIndex>2</ZIndex>
+            <Style>
+              <Border>
+                <Style>None</Style>
+              </Border>
+            </Style>
+          </Tablix>
+        </ReportItems>
+        <Height>1.65973in</Height>
+        <Style>
+          <Border>
+            <Style>None</Style>
+          </Border>
+        </Style>
+      </Body>
+      <Width>11in</Width>
+      <Page>
+        <PageHeader>
+          <Height>0.8in</Height>
+          <PrintOnFirstPage>true</PrintOnFirstPage>
+          <PrintOnLastPage>true</PrintOnLastPage>
+          <ReportItems>
+            <Textbox Name="Textbox31">
+              <KeepTogether>true</KeepTogether>
+              <Paragraphs>
+                <Paragraph>
+                  <TextRuns>
+                    <TextRun>
+                      <Value>=UCASE(Parameters!pReportName.Value)</Value>
+                      <Style>
+                        <FontFamily>Open Sans Semibold</FontFamily>
+                        <FontSize>9pt</FontSize>
+                        <Color>#424548</Color>
+                      </Style>
+                    </TextRun>
+                  </TextRuns>
+                  <Style>
+                    <TextAlign>Center</TextAlign>
+                  </Style>
+                </Paragraph>
+              </Paragraphs>
+              <rd:DefaultName>Textbox31</rd:DefaultName>
+              <Top>0.46042in</Top>
+              <Left>0.4in</Left>
+              <Height>0.27292in</Height>
+              <Width>10.2in</Width>
+              <DataElementOutput>NoOutput</DataElementOutput>
+              <Style>
+                <Border>
+                  <Style>None</Style>
+                </Border>
+                <VerticalAlign>=IIF(Globals!RenderFormat.Name="EXCELOPENXML","Default","Middle")</VerticalAlign>
+              </Style>
+            </Textbox>
+            <Textbox Name="CoName">
+              <KeepTogether>true</KeepTogether>
+              <Paragraphs>
+                <Paragraph>
+                  <TextRuns>
+                    <TextRun>
+                      <Value>=Parameters!pCompanyName.Value</Value>
+                      <Style>
+                        <FontFamily>Open Sans</FontFamily>
+                        <FontSize>14pt</FontSize>
+                        <FontWeight>Bold</FontWeight>
+                      </Style>
+                    </TextRun>
+                  </TextRuns>
+                  <Style>
+                    <TextAlign>Center</TextAlign>
+                  </Style>
+                </Paragraph>
+              </Paragraphs>
+              <rd:DefaultName>CoName</rd:DefaultName>
+              <Top>0.05278in</Top>
+              <Left>0.4in</Left>
+              <Height>0.35208in</Height>
+              <Width>10.2in</Width>
+              <ZIndex>1</ZIndex>
+              <DataElementOutput>NoOutput</DataElementOutput>
+              <Style>
+                <Border>
+                  <Style>None</Style>
+                </Border>
+                <VerticalAlign>=IIF(Globals!RenderFormat.Name="EXCELOPENXML","Default","Bottom")</VerticalAlign>
+              </Style>
+            </Textbox>
+          </ReportItems>
+          <Style>
+            <Border>
+              <Style>None</Style>
+            </Border>
+          </Style>
+        </PageHeader>
+        <PageHeight>8.5in</PageHeight>
+        <PageWidth>11in</PageWidth>
+        <InteractiveHeight>8.3in</InteractiveHeight>
+        <InteractiveWidth>11in</InteractiveWidth>
+        <Style>
+          <BackgroundColor>White</BackgroundColor>
+        </Style>
+      </Page>
+    </ReportSection>
+  </ReportSections>
+  <ReportParameters>
+    <ReportParameter Name="pConnectionString">
+      <DataType>String</DataType>
+      <DefaultValue>
+        <Values>
+          <Value>=""</Value>
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>pConnection String</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pReportName">
+      <DataType>String</DataType>
+      <DefaultValue>
+        <Values>
+          <Value>="TIME REPORT"</Value>
+        </Values>
+      </DefaultValue>
+      <Prompt>pReportName</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pWhereClause">
+      <DataType>String</DataType>
+      <DefaultValue>
+        <Values>
+          <Value>=" AND 1=1"</Value>
+        </Values>
+      </DefaultValue>
+      <Prompt>pWhereClause</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pGroupBy">
+      <DataType>String</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>="Activity"</Value>
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>pGroupBy</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pShowDetail">
+      <DataType>String</DataType>
+      <DefaultValue>
+        <Values>
+          <Value>=True</Value>
+        </Values>
+      </DefaultValue>
+      <Prompt>pShowDetail</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pShowTEELMemo">
+      <DataType>String</DataType>
+      <DefaultValue>
+        <Values>
+          <Value>=True</Value>
+        </Values>
+      </DefaultValue>
+      <Prompt>pShowTEELMemo</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pRegionalCulture">
+      <DataType>String</DataType>
+      <DefaultValue>
+        <Values>
+          <Value>="en-US"</Value>
+        </Values>
+      </DefaultValue>
+      <Prompt>pRegionalCulture</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pCompanyCulture">
+      <DataType>String</DataType>
+      <DefaultValue>
+        <Values>
+          <Value>="en-US"</Value>
+        </Values>
+      </DefaultValue>
+      <Prompt>pCompanyCulture</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pProjectControl">
+      <DataType>String</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>=""</Value>
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>pProjectControl</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pActivityControl">
+      <DataType>String</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>=""</Value>
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>pActivityControl</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pMemorizedReportID">
+      <DataType>String</DataType>
+      <Nullable>true</Nullable>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>pMemorizedReportID</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pCompanyName">
+      <DataType>String</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>="Sample Company"</Value>
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>pCompanyName</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pWhereParent">
+      <DataType>String</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>=""</Value>
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>pWhereParent</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pActivityGroup">
+      <DataType>String</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>=""</Value>
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>pActivityGroup</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pEmployeeGroup">
+      <DataType>String</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>=""</Value>
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>pEmployeeGroup</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pClientGroup">
+      <DataType>String</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>=""</Value>
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>pClientGroup</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pProjectGroup">
+      <DataType>String</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>=""</Value>
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>pProjectGroup</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pTimeOffset">
+      <DataType>Float</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>-420</Value>
+        </Values>
+      </DefaultValue>
+      <Prompt>p Time Offset</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pProjectCF">
+      <DataType>String</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>=""</Value>
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>pProjectCF</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pClientCF">
+      <DataType>String</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>=""</Value>
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>pClientCF</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pEmployeeCF">
+      <DataType>String</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>=""</Value>
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>pEmployeeCF</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pActivityCF">
+      <DataType>String</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>=""</Value>
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>pActivityCF</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pTimeEntryCF">
+      <DataType>String</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>=""</Value>
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>pTimeEntryCF</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pVendorCF">
+      <DataType>String</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>=""</Value>
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>pVendorCF</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pMemorizedReportName">
+      <DataType>String</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>=""</Value>
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>pMemorizedReportName</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pHideCopyright">
+      <DataType>Boolean</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>=False</Value>
+        </Values>
+      </DefaultValue>
+      <Prompt>pHideCopyright</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="peSign">
+      <DataType>Boolean</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>=false</Value>
+        </Values>
+      </DefaultValue>
+      <Prompt>peSign</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pHideChargeAmount">
+      <DataType>Boolean</DataType>
+      <DefaultValue>
+        <Values>
+          <Value>=False</Value>
+        </Values>
+      </DefaultValue>
+      <Prompt>pHideChargeAmount</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pShowStartStopTime">
+      <DataType>String</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>=False</Value>
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>pShowStartStopTime</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pVendorGroup">
+      <DataType>String</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>=""</Value>
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>pVendorGroup</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pActualGroupBy">
+      <DataType>String</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>="Activity"</Value>
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>pActualGroupBy</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+  </ReportParameters>
+  <ReportParametersLayout>
+    <GridLayoutDefinition>
+      <NumberOfColumns>8</NumberOfColumns>
+      <NumberOfRows>4</NumberOfRows>
+      <CellDefinitions>
+        <CellDefinition>
+          <ColumnIndex>0</ColumnIndex>
+          <RowIndex>0</RowIndex>
+          <ParameterName>pConnectionString</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>1</ColumnIndex>
+          <RowIndex>0</RowIndex>
+          <ParameterName>pReportName</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>2</ColumnIndex>
+          <RowIndex>0</RowIndex>
+          <ParameterName>pWhereClause</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>3</ColumnIndex>
+          <RowIndex>0</RowIndex>
+          <ParameterName>pGroupBy</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>4</ColumnIndex>
+          <RowIndex>0</RowIndex>
+          <ParameterName>pShowDetail</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>5</ColumnIndex>
+          <RowIndex>0</RowIndex>
+          <ParameterName>pShowTEELMemo</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>6</ColumnIndex>
+          <RowIndex>0</RowIndex>
+          <ParameterName>pRegionalCulture</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>7</ColumnIndex>
+          <RowIndex>0</RowIndex>
+          <ParameterName>pCompanyCulture</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>0</ColumnIndex>
+          <RowIndex>1</RowIndex>
+          <ParameterName>pProjectControl</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>1</ColumnIndex>
+          <RowIndex>1</RowIndex>
+          <ParameterName>pActivityControl</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>2</ColumnIndex>
+          <RowIndex>1</RowIndex>
+          <ParameterName>pMemorizedReportID</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>3</ColumnIndex>
+          <RowIndex>1</RowIndex>
+          <ParameterName>pCompanyName</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>4</ColumnIndex>
+          <RowIndex>1</RowIndex>
+          <ParameterName>pWhereParent</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>5</ColumnIndex>
+          <RowIndex>1</RowIndex>
+          <ParameterName>pActivityGroup</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>6</ColumnIndex>
+          <RowIndex>1</RowIndex>
+          <ParameterName>pEmployeeGroup</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>7</ColumnIndex>
+          <RowIndex>1</RowIndex>
+          <ParameterName>pClientGroup</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>0</ColumnIndex>
+          <RowIndex>2</RowIndex>
+          <ParameterName>pProjectGroup</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>1</ColumnIndex>
+          <RowIndex>2</RowIndex>
+          <ParameterName>pTimeOffset</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>2</ColumnIndex>
+          <RowIndex>2</RowIndex>
+          <ParameterName>pProjectCF</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>3</ColumnIndex>
+          <RowIndex>2</RowIndex>
+          <ParameterName>pClientCF</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>4</ColumnIndex>
+          <RowIndex>2</RowIndex>
+          <ParameterName>pEmployeeCF</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>5</ColumnIndex>
+          <RowIndex>2</RowIndex>
+          <ParameterName>pActivityCF</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>6</ColumnIndex>
+          <RowIndex>2</RowIndex>
+          <ParameterName>pTimeEntryCF</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>7</ColumnIndex>
+          <RowIndex>2</RowIndex>
+          <ParameterName>pVendorCF</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>0</ColumnIndex>
+          <RowIndex>3</RowIndex>
+          <ParameterName>pMemorizedReportName</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>1</ColumnIndex>
+          <RowIndex>3</RowIndex>
+          <ParameterName>pHideCopyright</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>2</ColumnIndex>
+          <RowIndex>3</RowIndex>
+          <ParameterName>peSign</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>3</ColumnIndex>
+          <RowIndex>3</RowIndex>
+          <ParameterName>pHideChargeAmount</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>4</ColumnIndex>
+          <RowIndex>3</RowIndex>
+          <ParameterName>pShowStartStopTime</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>5</ColumnIndex>
+          <RowIndex>3</RowIndex>
+          <ParameterName>pVendorGroup</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>6</ColumnIndex>
+          <RowIndex>3</RowIndex>
+          <ParameterName>pActualGroupBy</ParameterName>
+        </CellDefinition>
+      </CellDefinitions>
+    </GridLayoutDefinition>
+  </ReportParametersLayout>
+  <Code>Function MinToDDHHMM(mValue  as integer) as String
+        Dim mDay,  mHour As Integer
+        Dim mMinute As Integer
+        Dim temp as Integer
+temp=mValue
+ If mValue &gt;= (12 * 60) Then
+            mDay = mValue \ (12* 60)
+            mValue = mValue Mod (12 * 60)
+ End If
+ If mValue &gt;= 60 Then
+            mHour = mValue \ 60
+            mValue = mValue Mod 60
+  End If
+mMinute = mValue
+
+MinToDDHHMM =  IIF(mHour&gt;9,mHour,
+IIF(temp=720 or  temp=735 or  temp=750 or  temp=765  or temp=0 or  temp=15 or temp=30 or temp=45,"12", "0"&amp;mHour)) &amp; ":" &amp;
+IIF(mMinute&gt;9 ,mMinute,"0" &amp;mMinute)
+End Function
+
+
+Function HTMLDecode(byVal EncodedString) As String
+  Dim DecodedString, i
+  DecodedString = EncodedString
+  DecodedString = Replace(DecodedString, "&amp;quot;", chr(34) )
+  DecodedString = Replace(DecodedString, "&amp;lt;"  , chr(60) )
+  DecodedString = Replace(DecodedString, "&amp;gt;"  , chr(62) )
+  DecodedString = Replace(DecodedString, "&amp;amp;" , chr(38) )
+  DecodedString = Replace(DecodedString, "&amp;nbsp;", chr(32) )
+  For i = 1 to 255
+    DecodedString = Replace(DecodedString, "&amp;#" &amp; i &amp; ";", chr( i ) )
+  Next
+  Return DecodedString
+End Function
+</Code>
+  <Language>en-US</Language>
+  <Variables>
+    <Variable Name="lblProject">
+      <Value>=Lookup("16Caption", Fields!EntityType.Value.ToString + Fields!cFieldName.Value, Fields!cFieldCaption.Value, "BQE_DS_CustomLabels")</Value>
+    </Variable>
+    <Variable Name="lblClient">
+      <Value>=Lookup("6Caption", Fields!EntityType.Value.ToString + Fields!cFieldName.Value, Fields!cFieldCaption.Value, "BQE_DS_CustomLabels")</Value>
+    </Variable>
+    <Variable Name="lblEmployee">
+      <Value>=Lookup("9Caption", Fields!EntityType.Value.ToString + Fields!cFieldName.Value, Fields!cFieldCaption.Value, "BQE_DS_CustomLabels")</Value>
+    </Variable>
+    <Variable Name="lblExpense">
+      <Value>=Lookup("21Caption", Fields!EntityType.Value.ToString + Fields!cFieldName.Value, Fields!cFieldCaption.Value, "BQE_DS_CustomLabels")</Value>
+    </Variable>
+    <Variable Name="lblActivity">
+      <Value>=Lookup("1Caption", Fields!EntityType.Value.ToString + Fields!cFieldName.Value, Fields!cFieldCaption.Value, "BQE_DS_CustomLabels")</Value>
+    </Variable>
+    <Variable Name="lblClientHrs">
+      <Value>=Lookup("8B-Hrs", Fields!EntityType.Value.ToString + Fields!cFieldName.Value, Fields!cFieldCaption.Value, "BQE_DS_CustomLabels")</Value>
+    </Variable>
+  </Variables>
+  <ConsumeContainerWhitespace>true</ConsumeContainerWhitespace>
+  <rd:ReportUnitType>Inch</rd:ReportUnitType>
+  <rd:ReportID>75ef0b16-29c1-48d6-8073-5521a2d84755</rd:ReportID>
+</Report>

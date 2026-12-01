@@ -1,0 +1,1341 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Report xmlns="http://schemas.microsoft.com/sqlserver/reporting/2016/01/reportdefinition" xmlns:rd="http://schemas.microsoft.com/SQLServer/reporting/reportdesigner">
+  <AutoRefresh>0</AutoRefresh>
+  <DataSources>
+    <DataSource Name="BQE_GlobalDataSource">
+      <ConnectionProperties>
+        <DataProvider>SQL</DataProvider>
+        <ConnectString>=Parameters!pConnectionString.Value</ConnectString>
+        <IntegratedSecurity>true</IntegratedSecurity>
+      </ConnectionProperties>
+      <rd:SecurityType>Integrated</rd:SecurityType>
+      <rd:DataSourceID>04e4af47-843a-4855-bcf6-7290429dddcb</rd:DataSourceID>
+    </DataSource>
+  </DataSources>
+  <DataSets>
+    <DataSet Name="BQE_DS_RetainerInfoSummary">
+      <Query>
+        <DataSourceName>BQE_GlobalDataSource</DataSourceName>
+        <QueryParameters>
+          <QueryParameter Name="@pInvoiceNumber">
+            <Value>=Parameters!pInvoiceNumber.Value</Value>
+          </QueryParameter>
+          <QueryParameter Name="@pClientIDGUID">
+            <Value>=Parameters!pClientIDGUID.Value</Value>
+          </QueryParameter>
+        </QueryParameters>
+        <CommandText>DECLARE @pInvoiceDate date =				(SELECT MAX(INV.InvoiceDate)		FROM Invoice INV WHERE INV.InvoiceNumber = @pInvoiceNumber AND InvoiceType = 13);
+DECLARE @pCreatedOn datetime =				(SELECT MAX(INV.CreatedOn)			FROM Invoice INV WHERE INV.InvoiceNumber = @pInvoiceNumber AND InvoiceType = 13);
+DECLARE @pCurrentCulture nvarchar(200) =	(SELECT MAX(INV.CurrentCulture)		FROM Invoice INV WHERE INV.InvoiceNumber = @pInvoiceNumber AND InvoiceType = 13);
+DECLARE @pCurrentMultiplier nvarchar(200) = (SELECT MAX(INV.CurrentMultiplier)	FROM Invoice INV WHERE INV.InvoiceNumber = @pInvoiceNumber AND InvoiceType = 13);
+DECLARE @pMasterProject_ID uniqueidentifier = (
+SELECT MAX(Parent.Project_ID) FROM Invoice INV INNER JOIN InvoiceDetail IVD ON INV.Invoice_ID = IVD.Invoice_ID INNER JOIN Project PRJ ON IVD.Project_ID = PRJ.Project_ID 
+INNER JOIN Project Parent ON ISNULL(PRJ.RootProject_ID, PRJ.Project_ID) = Parent.Project_ID WHERE INV.InvoiceNumber = @pInvoiceNumber AND InvoiceType = 13);
+
+
+DECLARE @pFindCRAonMP nvarchar(200) =
+(	SELECT IIF(SUM(ISNULL(PYD9.CRA,0)) &lt;&gt; 0, 'YES', 'NO') AS FindCRA FROM PaymentDetail PYD9
+																		INNER JOIN InvoiceDetail IVD9	ON PYD9.InvoiceDetail_ID = IVD9.InvoiceDetail_ID 
+																		INNER JOIN Project PJ9			ON IVD9.Project_ID = PJ9.Project_ID
+																		INNER JOIN Project MP9			ON ISNULL(PJ9.RootProject_ID, PJ9.Project_ID) = MP9.Project_ID
+	WHERE ISNULL(PYD9.CRA,0) &lt;&gt; 0 AND MP9.Project_ID = @pMasterProject_ID
+);
+
+SELECT
+			RET_FNL.Client_ID,
+			CASE WHEN @pFindCRAonMP = 'NO' THEN SUM(RET_FNL.RetainerPaid_PRA) - SUM(RET_FNL.Refund_PRA)				ELSE SUM(RET_FNL.RetainerPaid) - SUM(RET_FNL.Refund)	END AS RetainerPaid_Flex,
+			CASE WHEN @pFindCRAonMP = 'NO' THEN SUM(RET_FNL.RetainerUsed_PPRA) + SUM(RET_FNL.RetainerUsed_PRA)		ELSE SUM(RET_FNL.RetainerUsed)							END AS RetainerUsed_Flex,
+
+			SUM(RET_FNL.RetainerPaid)		AS RetainerPaid,
+			SUM(RET_FNL.RetainerPaid_CRA)	AS RetainerPaid_CRA,
+			SUM(RET_FNL.RetainerPaid_PRA)	AS RetainerPaid_PRA,
+
+			SUM(RET_FNL.RetainerUsed)		AS RetainerUsed,
+			SUM(RET_FNL.RetainerUsed_CRA)	AS RetainerUsed_CRA,
+			SUM(RET_FNL.RetainerUsed_PPRA)	AS RetainerUsed_PPRA,
+			SUM(RET_FNL.RetainerUsed_PRA)	AS RetainerUsed_PRA,
+
+			SUM(RET_FNL.Refund)				AS Refund,
+			SUM(RET_FNL.Refund_CRA)			AS Refund_CRA,
+			SUM(RET_FNL.Refund_PRA)			AS Refund_PRA,
+
+			@pCurrentMultiplier				AS CurrentMultiplier,
+			@pCurrentCulture				AS CurrentCulture
+FROM
+(
+SELECT
+			@pClientIDGUID AS Client_ID,
+			CAST(0 AS decimal(32,8)) AS RetainerPaid,
+			CAST(0 AS decimal(32,8)) AS RetainerPaid_CRA,
+			CAST(0 AS decimal(32,8)) AS RetainerPaid_PRA,
+
+			CAST(0 AS decimal(32,8)) AS RetainerUsed,
+			CAST(0 AS decimal(32,8)) AS RetainerUsed_CRA,
+			CAST(0 AS decimal(32,8)) AS RetainerUsed_PRA,
+			CAST(0 AS decimal(32,8)) AS RetainerUsed_PPRA,
+
+			CAST(0 AS decimal(32,8)) AS Refund,
+			CAST(0 AS decimal(32,8)) AS Refund_CRA,
+			CAST(0 AS decimal(32,8)) AS Refund_PRA
+UNION ALL
+
+SELECT
+			RET_RPT.Client_ID,
+			ROUND(SUM(RET_RPT.RetainerPaid),2)			AS RetainerPaid,
+			ROUND(SUM(RET_RPT.RetainerPaid_CRA),2)		AS RetainerPaid_CRA,
+			ROUND(SUM(RET_RPT.RetainerPaid_PRA),2)		AS RetainerPaid_PRA,
+
+			ROUND(SUM(RET_RPT.RetainerUsed),2)			AS RetainerUsed,
+			ROUND(SUM(RET_RPT.RetainerUsed_CRA),2)		AS RetainerUsed_CRA,
+			ROUND(SUM(RET_RPT.RetainerUsed_PRA),2)		AS RetainerUsed_PRA,
+			ROUND(SUM(RET_RPT.RetainerUsed_PPRA),2)		AS RetainerUsed_PPRA,
+
+			ROUND(SUM(RET_RPT.Refund),2)				AS Refund,
+			ROUND(SUM(RET_RPT.Refund_CRA),2)			AS Refund_CRA,
+			ROUND(SUM(RET_RPT.Refund_PRA),2)			AS Refund_PRA
+FROM
+(
+SELECT 
+  CASE WHEN Type = 39 THEN 'Requested' WHEN Type = 1 THEN 'Used' WHEN Type = 2 AND RetainerTransfer_ID IS NULL THEN 'Received' WHEN Type = 2 AND RetainerTransfer_ID IS NOT NULL THEN Reference WHEN Type = 3 THEN 'Refund' END AS Label, 
+
+  ISNULL(IIF(Type = 1, 0, CASE WHEN TYPE = 6 THEN 0 - RetainerPaid		ELSE RetainerPaid END), 0)		AS RetainerPaid,
+  ISNULL(IIF(Type = 1, 0, CASE WHEN TYPE = 6 THEN 0 - RetainerPaid_CRA	ELSE RetainerPaid_CRA END), 0)	AS RetainerPaid_CRA,
+  ISNULL(IIF(Type = 1, 0, CASE WHEN TYPE = 6 THEN 0 - RetainerPaid_PRA	ELSE RetainerPaid_PRA END), 0)	AS RetainerPaid_PRA,
+  
+  ISNULL(IIF(Type = 1, RetainerUsed, 0), 0)			AS RetainerUsed,
+  ISNULL(IIF(Type = 1, RetainerUsed_CRA, 0), 0)		AS RetainerUsed_CRA, 
+  ISNULL(IIF(Type = 1, RetainerUsed_PPRA, 0), 0)	AS RetainerUsed_PPRA, 
+  ISNULL(IIF(Type = 1, RetainerUsed_PRA, 0), 0)		AS RetainerUsed_PRA, 
+
+  ISNULL(RetainerList.PayDate, RetainerList.InvoiceDate) AS RetainerInvPayDate, 
+  ISNULL(Requested, 0)		AS Requested, 
+  ISNULL(Refund, 0)			AS Refund, 
+  ISNULL(Refund_CRA, 0)		AS Refund_CRA, 
+  ISNULL(Refund_PRA, 0)		AS Refund_PRA, 
+  ISNULL(RetainerList.Invoice_ID, RetainerList.Payment_ID) As Invoice_ID, 
+  RetainerList.InvoiceNumber, 
+  RetainerList.PayDate, 
+  RetainerList.InvoiceDate, 
+  RetainerList.Client_ID, 
+  Project.Project_ID, 
+  RetainerList.Reference, 
+  RetainerList.Type, 
+  RetainerList.Payment_ID, 
+  RetainerList.PayMethod,
+  MasterProject.Project_ID AS MP_Project_ID
+FROM 
+  (
+    SELECT 
+      Invoice.Invoice_ID						AS Invoice_ID, 
+      Invoice.InvoiceNumber						AS InvoiceNumber, 
+      Payment.PayDate							AS PayDate, 
+      Invoice.InvoiceDate						AS InvoiceDate, 
+      Payment.Client_ID							AS Client_ID, 
+      COALESCE(Invoice.InvoiceNumber, PayRef)	AS Reference, 
+      PaymentDetail.Project_ID					AS Project_ID, 
+
+      CAST(0 AS decimal(32,8))					AS RetainerPaid, 
+	  CAST(0 AS decimal(32,8))					AS RetainerPaid_CRA,
+	  CAST(0 AS decimal(32,8))					AS RetainerPaid_PRA,
+
+      ISNULL(PaymentDetail.AmountPaid,0)		AS RetainerUsed, 
+	  ISNULL(PaymentDetail.CRA,0)				AS RetainerUsed_CRA,
+	  ISNULL(PaymentDetail.PPRA,0)				AS RetainerUsed_PPRA,
+	  ISNULL(PaymentDetail.PRA,0)				AS RetainerUsed_PRA,
+
+      CAST(0 AS decimal(32,8))					AS Requested, 
+
+	  CAST(0 AS decimal(32,8))					AS Refund, 
+	  CAST(0 AS decimal(32,8))					AS Refund_CRA, 
+	  CAST(0 AS decimal(32,8))					AS Refund_PRA, 
+
+      IIF(Payment.PayMethod = -1,1,5)			AS Type, 
+
+      Payment.Payment_ID						AS Payment_ID, 
+      NULL										AS RetainerTransfer_ID, 
+      NULL										AS PaymentServiceCount, 
+      NULL										AS EPaymentStatus, 
+      PayMethod									AS PayMethod,
+	  Payment.CreatedOn							AS CreatedOn
+    FROM 
+      Payment 
+		  INNER JOIN PaymentDetail				WITH(NOLOCK) ON Payment.Payment_ID = PaymentDetail.Payment_ID
+		  LEFT JOIN InvoiceDetail				WITH(NOLOCK) ON PaymentDetail.InvoiceDetail_ID = InvoiceDetail.InvoiceDetail_ID
+		  LEFT JOIN Invoice						WITH(NOLOCK) ON InvoiceDetail.Invoice_ID = Invoice.Invoice_ID
+    WHERE 
+      Payment.PayMethod = -1 OR Payment.PayMethod = 15 
+
+    UNION ALL 
+
+    SELECT 
+      NULL																AS Invoice_ID, 
+      NULL																AS InvoiceNumber, 
+      Payment.PayDate													AS PayDate,
+      NULL																AS InvoiceDate, 
+      Payment.Client_ID													AS Client_ID, 
+      ISNULL(PayRef, '')												AS Reference, 
+      PaymentDetail.Project_ID											AS Project_ID, 
+
+      ISNULL(PaymentDetail.AmountPaid,0)								AS RetainerPaid, 
+	  IIF(RetainerType=6,ISNULL(PaymentDetail.AmountPaid,0),0)			AS RetainerPaid_CRA,
+	  IIF(RetainerType=16,ISNULL(PaymentDetail.AmountPaid,0),0)			AS RetainerPaid_PRA, 
+
+      CAST(0 AS decimal(32,8))											AS RetainerUsed,
+	  CAST(0 AS decimal(32,8))											AS RetainerUsed_CRA,
+	  CAST(0 AS decimal(32,8))											AS RetainerUsed_PPRA,
+	  CAST(0 AS decimal(32,8))											AS RetainerUsed_PRA,
+
+      CAST(0 AS decimal(32,8))											AS Requested, 
+
+	  CAST(0 AS decimal(32,8))											AS Refund, 
+	  CAST(0 AS decimal(32,8))											AS Refund_CRA, 
+	  CAST(0 AS decimal(32,8))											AS Refund_PRA, 
+
+      IIF(ISNULL(Payment.IsTrustFundPayment, 0) = 0,2,4)				AS Type, 
+
+      Payment.Payment_ID												AS Payment_ID, 								
+      NULL																AS RetainerTransfer_ID, 
+      NULL																AS PaymentServiceCount, 
+      NULL																AS EPaymentStatus, 
+      PayMethod															AS PayMethod,
+	  Payment.CreatedOn													AS CreatedOn
+    FROM 
+      Payment 
+			INNER JOIN PaymentDetail									WITH(NOLOCK) ON PaymentDetail.Payment_ID = Payment.Payment_ID 
+    WHERE 
+      ISNULL(PayRetainer,0) &lt;&gt; 0
+
+	UNION ALL 
+
+    SELECT 
+      Invoice.Invoice_ID						AS Invoice_ID, 
+      Invoice.InvoiceNumber						AS InvoiceNumber, 
+      NULL										AS PayDate, 
+      Invoice.InvoiceDate						AS InvoiceDate, 
+      InvoiceDetail.Client_ID					AS Client_ID, 
+      Invoice.InvoiceNumber						AS Reference, 
+      InvoiceDetail.Project_ID					AS Project_ID, 
+
+      CAST(0 AS decimal(32,8))					AS RetainerPaid,
+	  CAST(0 AS decimal(32,8))					AS RetainerPaid_CRA,
+	  CAST(0 AS decimal(32,8))					AS RetainerPaid_PRA, 
+
+      CAST(0 AS decimal(32,8))					AS RetainerUsed, 
+	  CAST(0 AS decimal(32,8))					AS RetainerUsed_CRA,
+	  CAST(0 AS decimal(32,8))					AS RetainerUsed_PPRA,
+	  CAST(0 AS decimal(32,8))					AS RetainerUsed_PRA,
+
+      Invoice.InvoiceAmount						AS Requested, 
+
+      CAST(0 AS decimal(32,8))					AS Refund, 
+	  CAST(0 AS decimal(32,8))					AS Refund_CRA, 
+	  CAST(0 AS decimal(32,8))					AS Refund_PRA,
+	  
+      39										AS Type, 
+
+      NULL										AS Payment_ID, 
+      NULL										AS RetainerTransfer_ID, 
+      NULL										AS PaymentServiceCount, 
+      NULL										AS EPaymentStatus, 
+      NULL										AS PayMethod,
+	  Invoice.CreatedOn							AS CreatedOn
+    FROM 
+      Invoice 
+			INNER JOIN InvoiceDetail			WITH(NOLOCK) ON InvoiceDetail.Invoice_ID = Invoice.Invoice_ID 
+    WHERE 
+      ISNULL(Invoice.IsDraft, 0) = 0 AND (InvoiceType IN (39, 416)) 
+
+    UNION ALL 
+
+    SELECT 
+      NULL																AS Invoice_ID, 
+      NULL																AS InvoiceNumber, 
+      TransferDate														AS PayDate, 
+      NULL																AS InvoiceDate, 
+      IIF(FromEntityType = 6, FromEntity_ID,  Project.Client_ID)		AS Client_ID, 
+      RefNumber															AS Reference, 
+      IIF(FromEntityType = 16, FromEntity_ID, NULL)						AS Project_ID, 
+      CAST(ISNULL(Amount,0) AS decimal(32,8))							AS RetainerPaid,
+	  IIF(FromEntityType = 6, CAST(ISNULL(Amount,0) AS decimal(32,8)), 
+	  CAST(0 AS decimal(32,8)))											AS RetainerPaid_CRA, 
+	  IIF(FromEntityType = 16, CAST(ISNULL(Amount,0) AS decimal(32,8)),
+	  CAST(0 AS decimal(32,8)))											AS RetainerPaid_PRA, 										
+      CAST(0 AS decimal(32,8))											AS RetainerUsed, 
+	  CAST(0 AS decimal(32,8))											AS RetainerUsed_CRA,
+	  CAST(0 AS decimal(32,8))											AS RetainerUsed_PPRA,
+	  CAST(0 AS decimal(32,8))											AS RetainerUsed_PRA,
+
+      CAST(0 AS decimal(32,8))											AS Requested, 
+
+      CAST(0 AS decimal(32,8))											AS Refund, 
+	  CAST(0 AS decimal(32,8))											AS Refund_CRA, 
+	  CAST(0 AS decimal(32,8))											AS Refund_PRA, 
+
+      6																	AS Type, 
+
+      NULL																AS Payment_ID, 
+      RetainerTransfer.RetainerTransfer_ID								AS RetainerTransfer_ID, 
+      NULL																AS PaymentServiceCount, 
+      NULL																AS EPaymentStatus, 
+      NULL																AS PayMethod,
+	  RetainerTransfer.CreatedOn										AS CreatedOn			
+    FROM 
+      RetainerTransfer 
+			LEFT JOIN Project											WITH (NOLOCK) ON Project.Project_ID = RetainerTransfer.FromEntity_ID 
+    WHERE 
+      1 = 1 
+
+    UNION ALL 
+    SELECT 
+      NULL														AS Invoice_ID, 
+      NULL														AS InvoiceNumber, 
+      MAX(TransferDate)											AS PayDate, 
+      NULL														AS InvoiceDate, 
+      MAX(IIF( EntityType = 6, Entity_ID, Project.Client_ID))	AS Client_ID, 
+      MAX(RetainerTransferDetail.Memo)							AS Reference, 
+      IIF(EntityType = 16, Entity_ID, NULL)						AS Project_ID, 
+
+      SUM(RetainerTransferDetail.Amount)						AS RetainerPaid,
+	  CAST(0 AS decimal(32,8))									AS RetainerPaid_CRA,
+	  CAST(0 AS decimal(32,8))									AS RetainerPaid_PRA, 
+
+      0															AS RetainerUsed,
+	  CAST(0 AS decimal(32,8))									AS RetainerUsed_CRA,
+	  CAST(0 AS decimal(32,8))									AS RetainerUsed_PPRA,
+	  CAST(0 AS decimal(32,8))									AS RetainerUsed_PRA,
+
+      CAST(0 AS decimal(32,8))									AS Requested, 
+      CAST(0 AS decimal(32,8))									AS Refund,
+	  CAST(0 AS decimal(32,8))									AS Refund_CRA, 
+	  CAST(0 AS decimal(32,8))									AS Refund_PRA, 
+
+      2															AS Type, 
+
+      NULL														AS Payment_ID,
+      RetainerTransfer.RetainerTransfer_ID						AS RetainerTransfer_ID, 
+      NULL														AS PaymentServiceCount, 
+      NULL														AS EPaymentStatus, 
+      NULL														AS PayMethod,
+	  MAX(RetainerTransfer.CreatedOn)							AS CreatedOn	
+    FROM 
+      RetainerTransfer 
+      INNER JOIN RetainerTransferDetail ON RetainerTransferDetail.RetainerTransfer_ID = RetainerTransfer.RetainerTransfer_ID 
+      LEFT JOIN Project WITH (NOLOCK) ON Project.Project_ID = RetainerTransferDetail.Entity_ID 
+    WHERE 
+      1 = 1 
+    GROUP BY 
+      RetainerTransfer.RetainerTransfer_ID,
+	  RetainerTransferDetail.RetainerTransferDetail_ID, 
+      RetainerTransferDetail.Entity_ID, 
+      RetainerTransferDetail.EntityType 
+ 
+    UNION ALL
+	
+    SELECT 
+      NULL														AS Invoice_ID, 
+      NULL														AS InvoiceNumber, 
+      CreditMemo.DATE											AS PayDate, 
+      NULL														AS InvoiceDate, 
+      CreditMemo.Entity_ID										AS Client_ID, 
+      CreditMemo.Reference										AS Reference, 
+      CASE WHEN CreditMemoDetails.EntityType = 16 
+		THEN CreditMemoDetails.Entity_ID ELSE NULL 
+		END														AS Project_ID, 
+
+      CAST(0 AS decimal(32,8))									AS RetainerPaid, 
+	  CAST(0 AS decimal(32,8))									AS RetainerPaid_CRA,
+	  CAST(0 AS decimal(32,8))									AS RetainerPaid_PRA, 
+
+      CAST(0 AS decimal(32,8))									AS RetainerUsed,
+	  CAST(0 AS decimal(32,8))									AS RetainerUsed_CRA,
+	  CAST(0 AS decimal(32,8))									AS RetainerUsed_PPRA,
+	  CAST(0 AS decimal(32,8))									AS RetainerUsed_PRA,
+
+      CAST(0 AS decimal(32,8))									AS Requested, 
+      CreditMemoDetails.Amount									AS Refund,
+	  IIF(CreditMemoDetails.EntityType = 6,
+		CreditMemoDetails.Amount,CAST(0 AS decimal(32,8)))		AS Refund_CRA, 
+	  	  IIF(CreditMemoDetails.EntityType = 16,
+		CreditMemoDetails.Amount,CAST(0 AS decimal(32,8)))		AS Refund_PRA,			
+		
+      3															AS Type, 
+
+      CreditMemo.CreditMemo_ID									AS Payment_ID,
+	  NULL														AS RetainerTransfer_ID,
+      NULL														AS PaymentServiceCount, 
+      NULL														AS EPaymentStatus, 
+      3															AS PayMethod,
+	  CreditMemo.CreatedOn										AS CreatedOn	
+    FROM 
+      CreditMemo 
+      INNER JOIN CreditMemoDetails ON CreditMemo.CreditMemo_ID = CreditMemoDetails.CreditMemo_ID 
+      LEFT JOIN Client WITH (NOLOCK) ON Client.Client_ID = CreditMemo.Entity_ID 
+    WHERE 
+      CreditMemo.CreditMemoType = 1
+  ) RetainerList 
+		LEFT JOIN Project					WITH (NOLOCK) ON RetainerList.Project_ID = Project.Project_ID
+		LEFT JOIN Project MasterProject		WITH (NOLOCK) ON ISNULL(Project.RootProject_ID, Project.Project_ID) = MasterProject.Project_ID
+		INNER JOIN Client					WITH (NOLOCK) ON RetainerList.Client_ID = Client.Client_ID 
+		LEFT JOIN Invoice ON RetainerList.Invoice_ID = Invoice.Invoice_ID
+		LEFT JOIN Payment ON RetainerList.Payment_ID = Payment.Payment_ID
+  WHERE
+	(
+		(RetainerPaid_CRA &lt;&gt; 0 AND Client.Client_ID = @pClientIDGUID) 
+			OR 
+		(RetainerUsed_CRA &lt;&gt; 0 AND Client.Client_ID = @pClientIDGUID) 
+			OR
+		(RetainerPaid_PRA &lt;&gt; 0 AND MasterProject.Project_ID IS NOT NULL AND MasterProject.Project_ID = @pMasterProject_ID)
+			OR
+		(RetainerUsed_PRA &lt;&gt; 0 AND MasterProject.Project_ID IS NOT NULL AND MasterProject.Project_ID = @pMasterProject_ID)		
+			OR
+		(RetainerUsed_PPRA &lt;&gt; 0 AND MasterProject.Project_ID IS NOT NULL AND MasterProject.Project_ID = @pMasterProject_ID)
+	)
+		AND
+	(RetainerList.InvoiceDate IS NULL OR RetainerList.InvoiceDate &lt; @pInvoiceDate OR (RetainerList.InvoiceDate = @pInvoiceDate AND RetainerList.CreatedOn &lt;= @pCreatedOn))
+		AND
+	(RetainerList.PayDate IS NULL OR RetainerList.PayDate &lt; @pInvoiceDate OR (RetainerList.PayDate = @pInvoiceDate AND RetainerList.CreatedOn &lt;= @pCreatedOn))
+ ) RET_RPT
+ GROUP BY
+	RET_RPT.Client_ID
+) RET_FNL
+GROUP BY
+	RET_FNL.Client_ID</CommandText>
+      </Query>
+      <Fields>
+        <Field Name="Client_ID">
+          <DataField>Client_ID</DataField>
+          <rd:TypeName>System.Object</rd:TypeName>
+        </Field>
+        <Field Name="RetainerPaid_Flex">
+          <DataField>RetainerPaid_Flex</DataField>
+          <rd:TypeName>System.Decimal</rd:TypeName>
+        </Field>
+        <Field Name="RetainerUsed_Flex">
+          <DataField>RetainerUsed_Flex</DataField>
+          <rd:TypeName>System.Decimal</rd:TypeName>
+        </Field>
+        <Field Name="RetainerPaid">
+          <DataField>RetainerPaid</DataField>
+          <rd:TypeName>System.Decimal</rd:TypeName>
+        </Field>
+        <Field Name="RetainerPaid_CRA">
+          <DataField>RetainerPaid_CRA</DataField>
+          <rd:TypeName>System.Decimal</rd:TypeName>
+        </Field>
+        <Field Name="RetainerPaid_PRA">
+          <DataField>RetainerPaid_PRA</DataField>
+          <rd:TypeName>System.Decimal</rd:TypeName>
+        </Field>
+        <Field Name="RetainerUsed">
+          <DataField>RetainerUsed</DataField>
+          <rd:TypeName>System.Decimal</rd:TypeName>
+        </Field>
+        <Field Name="RetainerUsed_CRA">
+          <DataField>RetainerUsed_CRA</DataField>
+          <rd:TypeName>System.Decimal</rd:TypeName>
+        </Field>
+        <Field Name="RetainerUsed_PPRA">
+          <DataField>RetainerUsed_PPRA</DataField>
+          <rd:TypeName>System.Decimal</rd:TypeName>
+        </Field>
+        <Field Name="RetainerUsed_PRA">
+          <DataField>RetainerUsed_PRA</DataField>
+          <rd:TypeName>System.Decimal</rd:TypeName>
+        </Field>
+        <Field Name="Refund">
+          <DataField>Refund</DataField>
+          <rd:TypeName>System.Decimal</rd:TypeName>
+        </Field>
+        <Field Name="Refund_CRA">
+          <DataField>Refund_CRA</DataField>
+          <rd:TypeName>System.Decimal</rd:TypeName>
+        </Field>
+        <Field Name="Refund_PRA">
+          <DataField>Refund_PRA</DataField>
+          <rd:TypeName>System.Decimal</rd:TypeName>
+        </Field>
+        <Field Name="CurrentMultiplier">
+          <DataField>CurrentMultiplier</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="CurrentCulture">
+          <DataField>CurrentCulture</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+      </Fields>
+    </DataSet>
+    <DataSet Name="BQE_DS_INV_Body">
+      <Query>
+        <DataSourceName>BQE_GlobalDataSource</DataSourceName>
+        <CommandType>StoredProcedure</CommandType>
+        <CommandText>sp_Style_INV_Body</CommandText>
+      </Query>
+      <Fields>
+        <Field Name="HEADER1_FONT_SIZE">
+          <DataField>HEADER1_FONT_SIZE</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER2_FONT_SIZE">
+          <DataField>HEADER2_FONT_SIZE</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER3_FONT_SIZE">
+          <DataField>HEADER3_FONT_SIZE</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER1_FONT_COLOR">
+          <DataField>HEADER1_FONT_COLOR</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER2_FONT_COLOR">
+          <DataField>HEADER2_FONT_COLOR</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER3_FONT_COLOR">
+          <DataField>HEADER3_FONT_COLOR</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER1_FONT_WEIGHT">
+          <DataField>HEADER1_FONT_WEIGHT</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER2_FONT_WEIGHT">
+          <DataField>HEADER2_FONT_WEIGHT</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER3_FONT_WEIGHT">
+          <DataField>HEADER3_FONT_WEIGHT</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER1_FONT_FACE">
+          <DataField>HEADER1_FONT_FACE</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER2_FONT_FACE">
+          <DataField>HEADER2_FONT_FACE</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER3_FONT_FACE">
+          <DataField>HEADER3_FONT_FACE</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER1_LINE_HEIGHT">
+          <DataField>HEADER1_LINE_HEIGHT</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER2_LINE_HEIGHT">
+          <DataField>HEADER2_LINE_HEIGHT</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER3_LINE_HEIGHT">
+          <DataField>HEADER3_LINE_HEIGHT</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER1_BG_COLOR">
+          <DataField>HEADER1_BG_COLOR</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER2_BG_COLOR">
+          <DataField>HEADER2_BG_COLOR</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER3_BG_COLOR">
+          <DataField>HEADER3_BG_COLOR</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER1_PADDING_LEFT">
+          <DataField>HEADER1_PADDING_LEFT</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER1_PADDING_RIGHT">
+          <DataField>HEADER1_PADDING_RIGHT</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER1_PADDING_TOP">
+          <DataField>HEADER1_PADDING_TOP</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER1_PADDING_BOTTOM">
+          <DataField>HEADER1_PADDING_BOTTOM</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER2_PADDING_LEFT">
+          <DataField>HEADER2_PADDING_LEFT</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER2_PADDING_RIGHT">
+          <DataField>HEADER2_PADDING_RIGHT</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER2_PADDING_TOP">
+          <DataField>HEADER2_PADDING_TOP</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER2_PADDING_BOTTOM">
+          <DataField>HEADER2_PADDING_BOTTOM</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER3_PADDING_LEFT">
+          <DataField>HEADER3_PADDING_LEFT</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER3_PADDING_RIGHT">
+          <DataField>HEADER3_PADDING_RIGHT</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER3_PADDING_TOP">
+          <DataField>HEADER3_PADDING_TOP</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER3_PADDING_BOTTOM">
+          <DataField>HEADER3_PADDING_BOTTOM</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER1_TEXT_ALIGN">
+          <DataField>HEADER1_TEXT_ALIGN</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER2_TEXT_ALIGN">
+          <DataField>HEADER2_TEXT_ALIGN</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER3_TEXT_ALIGN">
+          <DataField>HEADER3_TEXT_ALIGN</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER1_VERTICAL_ALIGN">
+          <DataField>HEADER1_VERTICAL_ALIGN</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER2_VERTICAL_ALIGN">
+          <DataField>HEADER2_VERTICAL_ALIGN</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER3_VERTICAL_ALIGN">
+          <DataField>HEADER3_VERTICAL_ALIGN</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER1_SPACE_AFTER">
+          <DataField>HEADER1_SPACE_AFTER</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER1_SPACE_BEFORE">
+          <DataField>HEADER1_SPACE_BEFORE</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER2_SPACE_AFTER">
+          <DataField>HEADER2_SPACE_AFTER</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER2_SPACE_BEFORE">
+          <DataField>HEADER2_SPACE_BEFORE</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER3_SPACE_AFTER">
+          <DataField>HEADER3_SPACE_AFTER</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="HEADER3_SPACE_BEFORE">
+          <DataField>HEADER3_SPACE_BEFORE</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA1_FONT_SIZE">
+          <DataField>DATA1_FONT_SIZE</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA2_FONT_SIZE">
+          <DataField>DATA2_FONT_SIZE</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA3_FONT_SIZE">
+          <DataField>DATA3_FONT_SIZE</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA1_FONT_COLOR">
+          <DataField>DATA1_FONT_COLOR</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA2_FONT_COLOR">
+          <DataField>DATA2_FONT_COLOR</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA3_FONT_COLOR">
+          <DataField>DATA3_FONT_COLOR</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA1_FONT_WEIGHT">
+          <DataField>DATA1_FONT_WEIGHT</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA2_FONT_WEIGHT">
+          <DataField>DATA2_FONT_WEIGHT</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA3_FONT_WEIGHT">
+          <DataField>DATA3_FONT_WEIGHT</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA1_FONT_FACE">
+          <DataField>DATA1_FONT_FACE</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA2_FONT_FACE">
+          <DataField>DATA2_FONT_FACE</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA3_FONT_FACE">
+          <DataField>DATA3_FONT_FACE</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA1_LINE_HEIGHT">
+          <DataField>DATA1_LINE_HEIGHT</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA2_LINE_HEIGHT">
+          <DataField>DATA2_LINE_HEIGHT</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA3_LINE_HEIGHT">
+          <DataField>DATA3_LINE_HEIGHT</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA1_BG_COLOR">
+          <DataField>DATA1_BG_COLOR</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA2_BG_COLOR">
+          <DataField>DATA2_BG_COLOR</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA3_BG_COLOR">
+          <DataField>DATA3_BG_COLOR</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA1_PADDING_LEFT">
+          <DataField>DATA1_PADDING_LEFT</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA1_PADDING_RIGHT">
+          <DataField>DATA1_PADDING_RIGHT</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA1_PADDING_TOP">
+          <DataField>DATA1_PADDING_TOP</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA1_PADDING_BOTTOM">
+          <DataField>DATA1_PADDING_BOTTOM</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA2_PADDING_LEFT">
+          <DataField>DATA2_PADDING_LEFT</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA2_PADDING_RIGHT">
+          <DataField>DATA2_PADDING_RIGHT</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA2_PADDING_TOP">
+          <DataField>DATA2_PADDING_TOP</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA2_PADDING_BOTTOM">
+          <DataField>DATA2_PADDING_BOTTOM</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA3_PADDING_LEFT">
+          <DataField>DATA3_PADDING_LEFT</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA3_PADDING_RIGHT">
+          <DataField>DATA3_PADDING_RIGHT</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA3_PADDING_TOP">
+          <DataField>DATA3_PADDING_TOP</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA3_PADDING_BOTTOM">
+          <DataField>DATA3_PADDING_BOTTOM</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA1_TEXT_ALIGN">
+          <DataField>DATA1_TEXT_ALIGN</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA2_TEXT_ALIGN">
+          <DataField>DATA2_TEXT_ALIGN</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA3_TEXT_ALIGN">
+          <DataField>DATA3_TEXT_ALIGN</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA1_VERTICAL_ALIGN">
+          <DataField>DATA1_VERTICAL_ALIGN</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA2_VERTICAL_ALIGN">
+          <DataField>DATA2_VERTICAL_ALIGN</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA3_VERTICAL_ALIGN">
+          <DataField>DATA3_VERTICAL_ALIGN</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA1_SPACE_AFTER">
+          <DataField>DATA1_SPACE_AFTER</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA1_SPACE_BEFORE">
+          <DataField>DATA1_SPACE_BEFORE</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA2_SPACE_AFTER">
+          <DataField>DATA2_SPACE_AFTER</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA2_SPACE_BEFORE">
+          <DataField>DATA2_SPACE_BEFORE</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA3_SPACE_AFTER">
+          <DataField>DATA3_SPACE_AFTER</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DATA3_SPACE_BEFORE">
+          <DataField>DATA3_SPACE_BEFORE</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+      </Fields>
+    </DataSet>
+  </DataSets>
+  <ReportSections>
+    <ReportSection>
+      <Body>
+        <ReportItems>
+          <Tablix Name="Tablix1">
+            <TablixBody>
+              <TablixColumns>
+                <TablixColumn>
+                  <Width>1.25in</Width>
+                </TablixColumn>
+                <TablixColumn>
+                  <Width>1.25in</Width>
+                </TablixColumn>
+                <TablixColumn>
+                  <Width>1.25in</Width>
+                </TablixColumn>
+              </TablixColumns>
+              <TablixRows>
+                <TablixRow>
+                  <Height>0.22in</Height>
+                  <TablixCells>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Textbox10">
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>RETAINER SUMMARY</Value>
+                                  <Style>
+                                    <FontFamily>=Parameters!pTemplateFont.Value</FontFamily>
+                                    <FontWeight>Bold</FontWeight>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Center</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>Textbox10</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>=Variables!LabelHeaderandFooterLines.Value</Color>
+                              <Style>None</Style>
+                            </Border>
+                            <VerticalAlign>Bottom</VerticalAlign>
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingBottom>1pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                        <ColSpan>3</ColSpan>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell />
+                    <TablixCell />
+                  </TablixCells>
+                </TablixRow>
+                <TablixRow>
+                  <Height>0.22in</Height>
+                  <TablixCells>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Textbox2">
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>RECEIVED</Value>
+                                  <Style>
+                                    <FontFamily>=Parameters!pTemplateFont.Value</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Center</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>Textbox1</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>=Variables!LabelHeaderandFooterLines.Value</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <BackgroundColor>=First(Fields!HEADER1_BG_COLOR.Value, "BQE_DS_INV_Body")</BackgroundColor>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Textbox4">
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>APPLIED</Value>
+                                  <Style>
+                                    <FontFamily>=Parameters!pTemplateFont.Value</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Center</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>Textbox1</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>=Variables!LabelHeaderandFooterLines.Value</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <BackgroundColor>=First(Fields!HEADER1_BG_COLOR.Value, "BQE_DS_INV_Body")</BackgroundColor>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Textbox14">
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>BALANCE</Value>
+                                  <Style>
+                                    <FontFamily>=Parameters!pTemplateFont.Value</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Center</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>Textbox1</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>=Variables!LabelHeaderandFooterLines.Value</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <BackgroundColor>=First(Fields!HEADER1_BG_COLOR.Value, "BQE_DS_INV_Body")</BackgroundColor>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                  </TablixCells>
+                </TablixRow>
+                <TablixRow>
+                  <Height>0.22in</Height>
+                  <TablixCells>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="RetainerPaid2">
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Sum(CDBL(Fields!RetainerPaid_Flex.Value))  * Fields!CurrentMultiplier.Value</Value>
+                                  <Style>
+                                    <FontFamily>=Parameters!pTemplateFont.Value</FontFamily>
+                                    <FontSize>9pt</FontSize>
+                                    <FontWeight>=First(Fields!DATA1_FONT_WEIGHT.Value, "BQE_DS_INV_Body")</FontWeight>
+                                    <Format>C2</Format>
+                                    <Language>=Fields!CurrentCulture.Value</Language>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Center</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <Style>
+                            <Border>
+                              <Color>=Variables!LabelHeaderandFooterLines.Value</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Textbox164">
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Sum(CDBL(Fields!RetainerUsed_Flex.Value))  * Fields!CurrentMultiplier.Value</Value>
+                                  <Style>
+                                    <FontFamily>=Parameters!pTemplateFont.Value</FontFamily>
+                                    <FontSize>9pt</FontSize>
+                                    <FontWeight>=First(Fields!DATA1_FONT_WEIGHT.Value, "BQE_DS_INV_Body")</FontWeight>
+                                    <Format>C2</Format>
+                                    <Language>=Fields!CurrentCulture.Value</Language>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Center</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <Style>
+                            <Border>
+                              <Color>=Variables!LabelHeaderandFooterLines.Value</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="RetainerPaid4">
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=(Sum(CDBL(Fields!RetainerPaid_Flex.Value)) - Sum(CDBL(Fields!RetainerUsed_Flex.Value))) * Fields!CurrentMultiplier.Value</Value>
+                                  <Style>
+                                    <FontFamily>=Parameters!pTemplateFont.Value</FontFamily>
+                                    <FontSize>9pt</FontSize>
+                                    <FontWeight>=First(Fields!DATA1_FONT_WEIGHT.Value, "BQE_DS_INV_Body")</FontWeight>
+                                    <Format>C2</Format>
+                                    <Language>=Fields!CurrentCulture.Value</Language>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Center</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <Style>
+                            <Border>
+                              <Color>=Variables!LabelHeaderandFooterLines.Value</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                  </TablixCells>
+                </TablixRow>
+                <TablixRow>
+                  <Height>0.03125in</Height>
+                  <TablixCells>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Textbox1">
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value />
+                                  <Style>
+                                    <FontFamily>=Parameters!pTemplateFont.Value</FontFamily>
+                                    <FontSize>9pt</FontSize>
+                                    <FontWeight>=First(Fields!DATA1_FONT_WEIGHT.Value, "BQE_DS_INV_Body")</FontWeight>
+                                    <Language>=Fields!CurrentCulture.Value</Language>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Center</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>Textbox1</rd:DefaultName>
+                          <Style>
+                            <Border />
+                            <VerticalAlign>Middle</VerticalAlign>
+                          </Style>
+                        </Textbox>
+                        <ColSpan>3</ColSpan>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell />
+                    <TablixCell />
+                  </TablixCells>
+                </TablixRow>
+              </TablixRows>
+            </TablixBody>
+            <TablixColumnHierarchy>
+              <TablixMembers>
+                <TablixMember />
+                <TablixMember />
+                <TablixMember />
+              </TablixMembers>
+            </TablixColumnHierarchy>
+            <TablixRowHierarchy>
+              <TablixMembers>
+                <TablixMember />
+                <TablixMember />
+                <TablixMember />
+                <TablixMember />
+              </TablixMembers>
+            </TablixRowHierarchy>
+            <KeepTogether>true</KeepTogether>
+            <DataSetName>BQE_DS_RetainerInfoSummary</DataSetName>
+            <Left>2.125in</Left>
+            <Height>0.69125in</Height>
+            <Width>3.75in</Width>
+            <Visibility>
+              <Hidden>=SUM(CDBL(Fields!RetainerPaid_Flex.Value)) = 0 AND SUM(CDBL(Fields!RetainerUsed_Flex.Value)) = 0</Hidden>
+            </Visibility>
+            <Style>
+              <Border>
+                <Style>None</Style>
+              </Border>
+            </Style>
+          </Tablix>
+        </ReportItems>
+        <Height>0.69125in</Height>
+        <Style>
+          <Border>
+            <Style>None</Style>
+          </Border>
+        </Style>
+      </Body>
+      <Width>5.875in</Width>
+      <Page>
+        <PageHeight>0.75in</PageHeight>
+        <PageWidth>3.75in</PageWidth>
+        <InteractiveHeight>0.75in</InteractiveHeight>
+        <InteractiveWidth>3.75in</InteractiveWidth>
+        <Style />
+      </Page>
+    </ReportSection>
+  </ReportSections>
+  <ReportParameters>
+    <ReportParameter Name="pConnectionString">
+      <DataType>String</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>=""</Value>
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>pConnectionString</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pRegionalCulture">
+      <DataType>String</DataType>
+      <DefaultValue>
+        <Values>
+          <Value>="en-US"</Value>
+        </Values>
+      </DefaultValue>
+      <Prompt>pRegionalCulture</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pInvoiceNumber">
+      <DataType>String</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>="2810"</Value>
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>pInvoiceNumber</Prompt>
+      <Hidden>true</Hidden>
+      <UsedInQuery>True</UsedInQuery>
+    </ReportParameter>
+    <ReportParameter Name="pCompanyCulture">
+      <DataType>String</DataType>
+      <DefaultValue>
+        <Values>
+          <Value>="en-US"</Value>
+        </Values>
+      </DefaultValue>
+      <Prompt>pCompanyCulture</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pTemplateFont">
+      <DataType>String</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>="Open sans"</Value>
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>pTemplateFont</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pDecimalPlacesAmt">
+      <DataType>Integer</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>=2</Value>
+        </Values>
+      </DefaultValue>
+      <Prompt>pDecimalPlacesAmt</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pClientIDGUID">
+      <DataType>String</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>="F7FE338A-26FB-4A5E-AF2B-06C4FCB2B800"</Value>
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>p Client IDGUID</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pProjectCustomLabel">
+      <DataType>String</DataType>
+      <Nullable>true</Nullable>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>pProjectCustomLabel</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pClientCustomLabel">
+      <DataType>String</DataType>
+      <Nullable>true</Nullable>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>pClientCustomLabel</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+  </ReportParameters>
+  <ReportParametersLayout>
+    <GridLayoutDefinition>
+      <NumberOfColumns>8</NumberOfColumns>
+      <NumberOfRows>2</NumberOfRows>
+      <CellDefinitions>
+        <CellDefinition>
+          <ColumnIndex>0</ColumnIndex>
+          <RowIndex>0</RowIndex>
+          <ParameterName>pConnectionString</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>1</ColumnIndex>
+          <RowIndex>0</RowIndex>
+          <ParameterName>pRegionalCulture</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>2</ColumnIndex>
+          <RowIndex>0</RowIndex>
+          <ParameterName>pInvoiceNumber</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>4</ColumnIndex>
+          <RowIndex>0</RowIndex>
+          <ParameterName>pCompanyCulture</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>5</ColumnIndex>
+          <RowIndex>0</RowIndex>
+          <ParameterName>pTemplateFont</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>6</ColumnIndex>
+          <RowIndex>0</RowIndex>
+          <ParameterName>pDecimalPlacesAmt</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>0</ColumnIndex>
+          <RowIndex>1</RowIndex>
+          <ParameterName>pClientIDGUID</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>1</ColumnIndex>
+          <RowIndex>1</RowIndex>
+          <ParameterName>pProjectCustomLabel</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>2</ColumnIndex>
+          <RowIndex>1</RowIndex>
+          <ParameterName>pClientCustomLabel</ParameterName>
+        </CellDefinition>
+      </CellDefinitions>
+    </GridLayoutDefinition>
+  </ReportParametersLayout>
+  <Language>en-US</Language>
+  <Variables>
+    <Variable Name="LabelHeaderandFooterLines">
+      <Value>#dde1ea</Value>
+    </Variable>
+    <Variable Name="DetailGroupandTotalLines">
+      <Value>#e8ebf1</Value>
+    </Variable>
+  </Variables>
+  <ConsumeContainerWhitespace>true</ConsumeContainerWhitespace>
+  <rd:ReportUnitType>Inch</rd:ReportUnitType>
+  <rd:ReportID>75ef0b16-29c1-48d6-8073-5521a2d84755</rd:ReportID>
+</Report>

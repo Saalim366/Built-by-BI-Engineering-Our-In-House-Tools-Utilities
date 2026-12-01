@@ -1,0 +1,1783 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Report xmlns="http://schemas.microsoft.com/sqlserver/reporting/2016/01/reportdefinition" xmlns:rd="http://schemas.microsoft.com/SQLServer/reporting/reportdesigner" xmlns:am="http://schemas.microsoft.com/sqlserver/reporting/authoringmetadata">
+  <rd:ReportUnitType>Inch</rd:ReportUnitType>
+  <rd:ReportID>f430d4d4-e35b-42c1-9876-a2794790cebe</rd:ReportID>
+  <am:AuthoringMetadata>
+    <am:CreatedBy>
+      <am:Name>MSRB</am:Name>
+      <am:Version>15.1.30001.02</am:Version>
+    </am:CreatedBy>
+    <am:UpdatedBy>
+      <am:Name>MSRB</am:Name>
+      <am:Version>15.1.30001.02</am:Version>
+    </am:UpdatedBy>
+    <am:LastModifiedTimestamp>2026-11-13T06:04:24.9991728Z</am:LastModifiedTimestamp>
+  </am:AuthoringMetadata>
+  <AutoRefresh>0</AutoRefresh>
+  <DataSources>
+    <DataSource Name="BQE_DS_GlobalDataSource">
+      <rd:SecurityType>None</rd:SecurityType>
+      <ConnectionProperties>
+        <DataProvider>SQL</DataProvider>
+        <ConnectString>=Parameters!pConnectionString.Value</ConnectString>
+      </ConnectionProperties>
+      <rd:DataSourceID>a390c360-36ed-4b61-9fd6-51a6129755c6</rd:DataSourceID>
+    </DataSource>
+  </DataSources>
+  <DataSets>
+    <DataSet Name="BQE_DS_ExpensesDetail">
+      <Query>
+        <DataSourceName>BQE_DS_GlobalDataSource</DataSourceName>
+        <QueryParameters>
+          <QueryParameter Name="@pInvoiceNumber">
+            <Value>=Parameters!pInvoiceNumber.Value</Value>
+          </QueryParameter>
+          <QueryParameter Name="@pHideNBExpenseEntry">
+            <Value>=Parameters!pHideNBExpenseEntry.Value</Value>
+          </QueryParameter>
+        </QueryParameters>
+        <CommandText>DECLARE @GS_NB_HIDE_EXP INT;
+SELECT TOP (1)
+    @GS_NB_HIDE_EXP = TRY_CONVERT(INT, GS.[Value])
+FROM GlobalSetting AS GS
+WHERE GS.[Name] = 'MISC_HIDE_NO_CHARGE_EXPENTRIES';
+
+-- Root-project expense backup: one row per expense entry across all phases.
+-- No group by phase/project, and no joins to other invoice-detail tables.
+SELECT
+EL.ELBillable As Billable,
+    EL.ExpenseLog_ID,
+    I.InvoiceNumber,
+    EL.ELDate,
+    EL.ELMemo,
+    EL.ELDescription,
+    E.IsSub,
+    E.EmployeeID,
+    CAST(ROUND(ISNULL(EL.ELCost, 0) * ISNULL(EL.ELUnits, 0), 2) AS DECIMAL(19, 2)) AS BaseAmount,
+    CAST(ROUND(ISNULL(EL.ELCost, 0) * ISNULL(EL.ELUnits, 0) * ISNULL(EL.ELMarkup, 0) / 100.0, 2) AS DECIMAL(19, 2)) AS MarkupAmount,
+    EL.ELChgAmt AS ChargeAmount,
+    I.CurrentMultiplier,
+    EL.LineNumber
+FROM ExpenseLog AS EL
+INNER JOIN Invoice AS I
+    ON I.Invoice_ID = EL.Invoice_ID
+INNER JOIN Employee AS E
+    ON E.Employee_ID = EL.Employee_ID
+WHERE I.InvoiceNumber = @pInvoiceNumber
+  AND (
+        ISNULL(EL.ELBillable, 0) = 1
+        OR (
+            ISNULL(EL.ELBillable, 0) = 0
+            AND @pHideNBExpenseEntry = 0
+            AND @GS_NB_HIDE_EXP = 0
+            AND NOT EXISTS (
+                SELECT 1
+                FROM AssignedRules AS AR
+                WHERE AR.Entity_ID = EL.Project_ID
+                  AND AR.Rule_ID = '6CE4BC0B-EA54-49C1-B449-A12E190D58FD'
+            )
+        )
+    )
+ORDER BY EL.ELDate, EL.LineNumber, EL.ExpenseLog_ID;</CommandText>
+      </Query>
+      <Fields>
+        <Field Name="ExpenseLog_ID">
+          <rd:TypeName>System.Guid</rd:TypeName>
+          <DataField>ExpenseLog_ID</DataField>
+        </Field>
+        <Field Name="InvoiceNumber">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>InvoiceNumber</DataField>
+        </Field>
+        <Field Name="ELDate">
+          <rd:TypeName>System.DateTime</rd:TypeName>
+          <DataField>ELDate</DataField>
+        </Field>
+        <Field Name="ELMemo">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>ELMemo</DataField>
+        </Field>
+        <Field Name="ELDescription">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>ELDescription</DataField>
+        </Field>
+        <Field Name="IsSub">
+          <rd:TypeName>System.Boolean</rd:TypeName>
+          <DataField>IsSub</DataField>
+        </Field>
+        <Field Name="EmployeeID">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>EmployeeID</DataField>
+        </Field>
+        <Field Name="BaseAmount">
+          <rd:TypeName>System.Decimal</rd:TypeName>
+          <DataField>BaseAmount</DataField>
+        </Field>
+        <Field Name="MarkupAmount">
+          <rd:TypeName>System.Decimal</rd:TypeName>
+          <DataField>MarkupAmount</DataField>
+        </Field>
+        <Field Name="ChargeAmount">
+          <rd:TypeName>System.Decimal</rd:TypeName>
+          <DataField>ChargeAmount</DataField>
+        </Field>
+        <Field Name="CurrentMultiplier">
+          <rd:TypeName>System.Decimal</rd:TypeName>
+          <DataField>CurrentMultiplier</DataField>
+        </Field>
+        <Field Name="LineNumber">
+          <rd:TypeName>System.Int32</rd:TypeName>
+          <DataField>LineNumber</DataField>
+        </Field>
+        <Field Name="Billable">
+          <rd:UserDefined>true</rd:UserDefined>
+          <DataField>Billable</DataField>
+        </Field>
+      </Fields>
+    </DataSet>
+    <DataSet Name="BQE_DS_INV_Body">
+      <Query>
+        <DataSourceName>BQE_DS_GlobalDataSource</DataSourceName>
+        <CommandType>StoredProcedure</CommandType>
+        <CommandText>sp_Style_INV_Body</CommandText>
+      </Query>
+      <Fields>
+        <Field Name="HEADER1_FONT_SIZE">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>HEADER1_FONT_SIZE</DataField>
+        </Field>
+        <Field Name="HEADER2_FONT_SIZE">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>HEADER2_FONT_SIZE</DataField>
+        </Field>
+        <Field Name="HEADER3_FONT_SIZE">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>HEADER3_FONT_SIZE</DataField>
+        </Field>
+        <Field Name="HEADER1_FONT_COLOR">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>HEADER1_FONT_COLOR</DataField>
+        </Field>
+        <Field Name="HEADER2_FONT_COLOR">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>HEADER2_FONT_COLOR</DataField>
+        </Field>
+        <Field Name="HEADER3_FONT_COLOR">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>HEADER3_FONT_COLOR</DataField>
+        </Field>
+        <Field Name="HEADER1_FONT_WEIGHT">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>HEADER1_FONT_WEIGHT</DataField>
+        </Field>
+        <Field Name="HEADER2_FONT_WEIGHT">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>HEADER2_FONT_WEIGHT</DataField>
+        </Field>
+        <Field Name="HEADER3_FONT_WEIGHT">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>HEADER3_FONT_WEIGHT</DataField>
+        </Field>
+        <Field Name="HEADER1_FONT_FACE">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>HEADER1_FONT_FACE</DataField>
+        </Field>
+        <Field Name="HEADER2_FONT_FACE">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>HEADER2_FONT_FACE</DataField>
+        </Field>
+        <Field Name="HEADER3_FONT_FACE">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>HEADER3_FONT_FACE</DataField>
+        </Field>
+        <Field Name="HEADER1_LINE_HEIGHT">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>HEADER1_LINE_HEIGHT</DataField>
+        </Field>
+        <Field Name="HEADER2_LINE_HEIGHT">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>HEADER2_LINE_HEIGHT</DataField>
+        </Field>
+        <Field Name="HEADER3_LINE_HEIGHT">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>HEADER3_LINE_HEIGHT</DataField>
+        </Field>
+        <Field Name="HEADER1_BG_COLOR">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>HEADER1_BG_COLOR</DataField>
+        </Field>
+        <Field Name="HEADER2_BG_COLOR">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>HEADER2_BG_COLOR</DataField>
+        </Field>
+        <Field Name="HEADER3_BG_COLOR">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>HEADER3_BG_COLOR</DataField>
+        </Field>
+        <Field Name="HEADER1_PADDING_LEFT">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>HEADER1_PADDING_LEFT</DataField>
+        </Field>
+        <Field Name="HEADER1_PADDING_RIGHT">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>HEADER1_PADDING_RIGHT</DataField>
+        </Field>
+        <Field Name="HEADER1_PADDING_TOP">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>HEADER1_PADDING_TOP</DataField>
+        </Field>
+        <Field Name="HEADER1_PADDING_BOTTOM">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>HEADER1_PADDING_BOTTOM</DataField>
+        </Field>
+        <Field Name="HEADER2_PADDING_LEFT">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>HEADER2_PADDING_LEFT</DataField>
+        </Field>
+        <Field Name="HEADER2_PADDING_RIGHT">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>HEADER2_PADDING_RIGHT</DataField>
+        </Field>
+        <Field Name="HEADER2_PADDING_TOP">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>HEADER2_PADDING_TOP</DataField>
+        </Field>
+        <Field Name="HEADER2_PADDING_BOTTOM">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>HEADER2_PADDING_BOTTOM</DataField>
+        </Field>
+        <Field Name="HEADER3_PADDING_LEFT">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>HEADER3_PADDING_LEFT</DataField>
+        </Field>
+        <Field Name="HEADER3_PADDING_RIGHT">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>HEADER3_PADDING_RIGHT</DataField>
+        </Field>
+        <Field Name="HEADER3_PADDING_TOP">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>HEADER3_PADDING_TOP</DataField>
+        </Field>
+        <Field Name="HEADER3_PADDING_BOTTOM">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>HEADER3_PADDING_BOTTOM</DataField>
+        </Field>
+        <Field Name="HEADER1_TEXT_ALIGN">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>HEADER1_TEXT_ALIGN</DataField>
+        </Field>
+        <Field Name="HEADER2_TEXT_ALIGN">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>HEADER2_TEXT_ALIGN</DataField>
+        </Field>
+        <Field Name="HEADER3_TEXT_ALIGN">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>HEADER3_TEXT_ALIGN</DataField>
+        </Field>
+        <Field Name="HEADER1_VERTICAL_ALIGN">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>HEADER1_VERTICAL_ALIGN</DataField>
+        </Field>
+        <Field Name="HEADER2_VERTICAL_ALIGN">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>HEADER2_VERTICAL_ALIGN</DataField>
+        </Field>
+        <Field Name="HEADER3_VERTICAL_ALIGN">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>HEADER3_VERTICAL_ALIGN</DataField>
+        </Field>
+        <Field Name="HEADER1_SPACE_AFTER">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>HEADER1_SPACE_AFTER</DataField>
+        </Field>
+        <Field Name="HEADER1_SPACE_BEFORE">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>HEADER1_SPACE_BEFORE</DataField>
+        </Field>
+        <Field Name="HEADER2_SPACE_AFTER">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>HEADER2_SPACE_AFTER</DataField>
+        </Field>
+        <Field Name="HEADER2_SPACE_BEFORE">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>HEADER2_SPACE_BEFORE</DataField>
+        </Field>
+        <Field Name="HEADER3_SPACE_AFTER">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>HEADER3_SPACE_AFTER</DataField>
+        </Field>
+        <Field Name="HEADER3_SPACE_BEFORE">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>HEADER3_SPACE_BEFORE</DataField>
+        </Field>
+        <Field Name="DATA1_FONT_SIZE">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>DATA1_FONT_SIZE</DataField>
+        </Field>
+        <Field Name="DATA2_FONT_SIZE">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>DATA2_FONT_SIZE</DataField>
+        </Field>
+        <Field Name="DATA3_FONT_SIZE">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>DATA3_FONT_SIZE</DataField>
+        </Field>
+        <Field Name="DATA1_FONT_COLOR">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>DATA1_FONT_COLOR</DataField>
+        </Field>
+        <Field Name="DATA2_FONT_COLOR">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>DATA2_FONT_COLOR</DataField>
+        </Field>
+        <Field Name="DATA3_FONT_COLOR">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>DATA3_FONT_COLOR</DataField>
+        </Field>
+        <Field Name="DATA1_FONT_WEIGHT">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>DATA1_FONT_WEIGHT</DataField>
+        </Field>
+        <Field Name="DATA2_FONT_WEIGHT">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>DATA2_FONT_WEIGHT</DataField>
+        </Field>
+        <Field Name="DATA3_FONT_WEIGHT">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>DATA3_FONT_WEIGHT</DataField>
+        </Field>
+        <Field Name="DATA1_FONT_FACE">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>DATA1_FONT_FACE</DataField>
+        </Field>
+        <Field Name="DATA2_FONT_FACE">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>DATA2_FONT_FACE</DataField>
+        </Field>
+        <Field Name="DATA3_FONT_FACE">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>DATA3_FONT_FACE</DataField>
+        </Field>
+        <Field Name="DATA1_LINE_HEIGHT">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>DATA1_LINE_HEIGHT</DataField>
+        </Field>
+        <Field Name="DATA2_LINE_HEIGHT">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>DATA2_LINE_HEIGHT</DataField>
+        </Field>
+        <Field Name="DATA3_LINE_HEIGHT">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>DATA3_LINE_HEIGHT</DataField>
+        </Field>
+        <Field Name="DATA1_BG_COLOR">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>DATA1_BG_COLOR</DataField>
+        </Field>
+        <Field Name="DATA2_BG_COLOR">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>DATA2_BG_COLOR</DataField>
+        </Field>
+        <Field Name="DATA3_BG_COLOR">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>DATA3_BG_COLOR</DataField>
+        </Field>
+        <Field Name="DATA1_PADDING_LEFT">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>DATA1_PADDING_LEFT</DataField>
+        </Field>
+        <Field Name="DATA1_PADDING_RIGHT">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>DATA1_PADDING_RIGHT</DataField>
+        </Field>
+        <Field Name="DATA1_PADDING_TOP">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>DATA1_PADDING_TOP</DataField>
+        </Field>
+        <Field Name="DATA1_PADDING_BOTTOM">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>DATA1_PADDING_BOTTOM</DataField>
+        </Field>
+        <Field Name="DATA2_PADDING_LEFT">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>DATA2_PADDING_LEFT</DataField>
+        </Field>
+        <Field Name="DATA2_PADDING_RIGHT">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>DATA2_PADDING_RIGHT</DataField>
+        </Field>
+        <Field Name="DATA2_PADDING_TOP">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>DATA2_PADDING_TOP</DataField>
+        </Field>
+        <Field Name="DATA2_PADDING_BOTTOM">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>DATA2_PADDING_BOTTOM</DataField>
+        </Field>
+        <Field Name="DATA3_PADDING_LEFT">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>DATA3_PADDING_LEFT</DataField>
+        </Field>
+        <Field Name="DATA3_PADDING_RIGHT">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>DATA3_PADDING_RIGHT</DataField>
+        </Field>
+        <Field Name="DATA3_PADDING_TOP">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>DATA3_PADDING_TOP</DataField>
+        </Field>
+        <Field Name="DATA3_PADDING_BOTTOM">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>DATA3_PADDING_BOTTOM</DataField>
+        </Field>
+        <Field Name="DATA1_TEXT_ALIGN">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>DATA1_TEXT_ALIGN</DataField>
+        </Field>
+        <Field Name="DATA2_TEXT_ALIGN">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>DATA2_TEXT_ALIGN</DataField>
+        </Field>
+        <Field Name="DATA3_TEXT_ALIGN">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>DATA3_TEXT_ALIGN</DataField>
+        </Field>
+        <Field Name="DATA1_VERTICAL_ALIGN">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>DATA1_VERTICAL_ALIGN</DataField>
+        </Field>
+        <Field Name="DATA2_VERTICAL_ALIGN">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>DATA2_VERTICAL_ALIGN</DataField>
+        </Field>
+        <Field Name="DATA3_VERTICAL_ALIGN">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>DATA3_VERTICAL_ALIGN</DataField>
+        </Field>
+        <Field Name="DATA1_SPACE_AFTER">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>DATA1_SPACE_AFTER</DataField>
+        </Field>
+        <Field Name="DATA1_SPACE_BEFORE">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>DATA1_SPACE_BEFORE</DataField>
+        </Field>
+        <Field Name="DATA2_SPACE_AFTER">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>DATA2_SPACE_AFTER</DataField>
+        </Field>
+        <Field Name="DATA2_SPACE_BEFORE">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>DATA2_SPACE_BEFORE</DataField>
+        </Field>
+        <Field Name="DATA3_SPACE_AFTER">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>DATA3_SPACE_AFTER</DataField>
+        </Field>
+        <Field Name="DATA3_SPACE_BEFORE">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>DATA3_SPACE_BEFORE</DataField>
+        </Field>
+      </Fields>
+    </DataSet>
+  </DataSets>
+  <ReportSections>
+    <ReportSection>
+      <Body>
+        <ReportItems>
+          <Tablix Name="KTA_RootExpenseDetailBackup">
+            <TablixBody>
+              <TablixColumns>
+                <TablixColumn>
+                  <Width>0.69in</Width>
+                </TablixColumn>
+                <TablixColumn>
+                  <Width>1.28in</Width>
+                </TablixColumn>
+                <TablixColumn>
+                  <Width>0.87in</Width>
+                </TablixColumn>
+                <TablixColumn>
+                  <Width>0.72in</Width>
+                </TablixColumn>
+                <TablixColumn>
+                  <Width>0.86in</Width>
+                </TablixColumn>
+                <TablixColumn>
+                  <Width>1.54in</Width>
+                </TablixColumn>
+              </TablixColumns>
+              <TablixRows>
+                <TablixRow>
+                  <Height>0.3in</Height>
+                  <TablixCells>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="EB_RootSectionTitle">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Trim(Parameters!pParentProjectName.Value &amp; "") &amp; " Expense Detail"</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>9pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Left</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <Style>
+                            <Border>
+                              <Style>None</Style>
+                            </Border>
+                            <BottomBorder>
+                              <Color>Black</Color>
+                              <Style>Solid</Style>
+                              <Width>0.75pt</Width>
+                            </BottomBorder>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                        <ColSpan>6</ColSpan>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell />
+                    <TablixCell />
+                    <TablixCell />
+                    <TablixCell />
+                    <TablixCell />
+                  </TablixCells>
+                </TablixRow>
+                <TablixRow>
+                  <Height>0.25in</Height>
+                  <TablixCells>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="EB_H_0">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>Date</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>9pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Left</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <Style>
+                            <Border>
+                              <Style>None</Style>
+                            </Border>
+                            <BottomBorder>
+                              <Color>Black</Color>
+                              <Style>Solid</Style>
+                              <Width>0.75pt</Width>
+                            </BottomBorder>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="EB_H_1">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>Vendor</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>9pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Left</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <Style>
+                            <Border>
+                              <Style>None</Style>
+                            </Border>
+                            <BottomBorder>
+                              <Color>Black</Color>
+                              <Style>Solid</Style>
+                              <Width>0.75pt</Width>
+                            </BottomBorder>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="EB_H_2">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>Base Amount</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>9pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Right</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <Style>
+                            <Border>
+                              <Style>None</Style>
+                            </Border>
+                            <BottomBorder>
+                              <Color>Black</Color>
+                              <Style>Solid</Style>
+                              <Width>0.75pt</Width>
+                            </BottomBorder>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="EB_H_3">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>Mark-up</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>9pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Right</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <Style>
+                            <Border>
+                              <Style>None</Style>
+                            </Border>
+                            <BottomBorder>
+                              <Color>Black</Color>
+                              <Style>Solid</Style>
+                              <Width>0.75pt</Width>
+                            </BottomBorder>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="EB_H_4">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>Amount</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>9pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Right</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <Style>
+                            <Border>
+                              <Style>None</Style>
+                            </Border>
+                            <BottomBorder>
+                              <Color>Black</Color>
+                              <Style>Solid</Style>
+                              <Width>0.75pt</Width>
+                            </BottomBorder>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="EB_H_5">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>Notes</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>9pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Left</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <Style>
+                            <Border>
+                              <Style>None</Style>
+                            </Border>
+                            <BottomBorder>
+                              <Color>Black</Color>
+                              <Style>Solid</Style>
+                              <Width>0.75pt</Width>
+                            </BottomBorder>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                  </TablixCells>
+                </TablixRow>
+                <TablixRow>
+                  <Height>0.25in</Height>
+                  <TablixCells>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="EB_Date">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Fields!ELDate.Value</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <Format>d</Format>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Left</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <Style>
+                            <Border>
+                              <Style>None</Style>
+                            </Border>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="EB_Vendor">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Fields!EmployeeID.Value</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Left</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <Style>
+                            <Border>
+                              <Style>None</Style>
+                            </Border>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="EB_BaseAmount">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=CDbl(Fields!BaseAmount.Value) * CDbl(Fields!CurrentMultiplier.Value)</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <Format>c2</Format>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Right</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <Style>
+                            <Border>
+                              <Style>None</Style>
+                            </Border>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="EB_MarkupAmount">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=CDbl(Fields!MarkupAmount.Value) * CDbl(Fields!CurrentMultiplier.Value)</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <Format>c2</Format>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Right</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <Style>
+                            <Border>
+                              <Style>None</Style>
+                            </Border>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="EB_ChargeAmount">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=IIF(Fields!Billable.Value=0,CDBl(0),CDbl(Fields!ChargeAmount.Value) * CDbl(Fields!CurrentMultiplier.Value))</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <Format>c2</Format>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Right</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <Style>
+                            <Border>
+                              <Style>None</Style>
+                            </Border>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="EB_Notes">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Code.HTMLDecode(Fields!ELDescription.Value &amp; "")</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Left</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <Style>
+                            <Border>
+                              <Style>None</Style>
+                            </Border>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                  </TablixCells>
+                </TablixRow>
+                <TablixRow>
+                  <Height>0.25in</Height>
+                  <TablixCells>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="EB_Date2">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Fields!ELDate.Value</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <Format>d</Format>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Left</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <Style>
+                            <Border>
+                              <Style>None</Style>
+                            </Border>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="EB_Vendor2">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Code.EBVendor2FixedFont(Fields!ELMemo.Value)</Value>
+                                  <MarkupType>HTML</MarkupType>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Left</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <Style>
+                            <Border>
+                              <Style>None</Style>
+                            </Border>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="EB_BaseAmount2">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=CDbl(Fields!BaseAmount.Value) * CDbl(Fields!CurrentMultiplier.Value)</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <Format>c2</Format>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Right</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <Style>
+                            <Border>
+                              <Style>None</Style>
+                            </Border>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="EB_MarkupAmount2">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=CDbl(Fields!MarkupAmount.Value) * CDbl(Fields!CurrentMultiplier.Value)</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <Format>c2</Format>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Right</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <Style>
+                            <Border>
+                              <Style>None</Style>
+                            </Border>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="EB_ChargeAmount2">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=IIF(Fields!Billable.Value=0,CDBl(0),CDbl(Fields!ChargeAmount.Value) * CDbl(Fields!CurrentMultiplier.Value))</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <Format>c2</Format>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Right</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <Style>
+                            <Border>
+                              <Style>None</Style>
+                            </Border>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="EB_Notes2">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Code.HTMLDecode(Fields!ELDescription.Value &amp; "")</Value>
+                                  <Style>
+                                    <FontFamily>Open Sans</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Left</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <Style>
+                            <Border>
+                              <Style>None</Style>
+                            </Border>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                  </TablixCells>
+                </TablixRow>
+              </TablixRows>
+            </TablixBody>
+            <TablixColumnHierarchy>
+              <TablixMembers>
+                <TablixMember />
+                <TablixMember />
+                <TablixMember />
+                <TablixMember />
+                <TablixMember />
+                <TablixMember />
+              </TablixMembers>
+            </TablixColumnHierarchy>
+            <TablixRowHierarchy>
+              <TablixMembers>
+                <TablixMember>
+                  <Group Name="KTA_RootInvoiceExpenseGroup">
+                    <GroupExpressions>
+                      <GroupExpression>=Fields!InvoiceNumber.Value</GroupExpression>
+                    </GroupExpressions>
+                  </Group>
+                  <TablixMembers>
+                    <TablixMember>
+                      <KeepWithGroup>After</KeepWithGroup>
+                      <RepeatOnNewPage>true</RepeatOnNewPage>
+                    </TablixMember>
+                    <TablixMember>
+                      <KeepWithGroup>After</KeepWithGroup>
+                      <RepeatOnNewPage>true</RepeatOnNewPage>
+                    </TablixMember>
+                    <TablixMember>
+                      <Group Name="KTA_RootExpenseDetails" />
+                      <SortExpressions>
+                        <SortExpression>
+                          <Value>=Fields!ELDate.Value</Value>
+                        </SortExpression>
+                        <SortExpression>
+                          <Value>=Fields!LineNumber.Value</Value>
+                        </SortExpression>
+                        <SortExpression>
+                          <Value>=Fields!ExpenseLog_ID.Value</Value>
+                        </SortExpression>
+                      </SortExpressions>
+                      <TablixMembers>
+                        <TablixMember>
+                          <Visibility>
+                            <Hidden>=Fields!IsSub.Value = False</Hidden>
+                          </Visibility>
+                        </TablixMember>
+                        <TablixMember>
+                          <Visibility>
+                            <Hidden>=Fields!IsSub.Value = True</Hidden>
+                          </Visibility>
+                        </TablixMember>
+                      </TablixMembers>
+                    </TablixMember>
+                  </TablixMembers>
+                </TablixMember>
+              </TablixMembers>
+            </TablixRowHierarchy>
+            <DataSetName>BQE_DS_ExpensesDetail</DataSetName>
+            <Left>0in</Left>
+            <Height>1.05in</Height>
+            <Width>5.96in</Width>
+            <Visibility>
+              <Hidden>=CountRows("BQE_DS_ExpensesDetail") = 0</Hidden>
+            </Visibility>
+            <Style>
+              <Border>
+                <Style>None</Style>
+              </Border>
+            </Style>
+          </Tablix>
+        </ReportItems>
+        <Height>1.05in</Height>
+        <Style />
+      </Body>
+      <Width>5.96in</Width>
+      <Page>
+        <InteractiveHeight>8.3in</InteractiveHeight>
+        <InteractiveWidth>8.5in</InteractiveWidth>
+        <LeftMargin>0in</LeftMargin>
+        <RightMargin>0in</RightMargin>
+        <TopMargin>0in</TopMargin>
+        <BottomMargin>0in</BottomMargin>
+        <Style />
+      </Page>
+    </ReportSection>
+  </ReportSections>
+  <ReportParameters>
+    <ReportParameter Name="pConnectionString">
+      <DataType>String</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>=""</Value>
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>pConnectionString</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pInvoiceNumber">
+      <DataType>String</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>="1017"</Value>
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>pInvoiceNumber</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pShowUnits">
+      <DataType>Boolean</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>=True</Value>
+        </Values>
+      </DefaultValue>
+      <Prompt>pShowUnits</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pShowRate">
+      <DataType>Boolean</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>=True</Value>
+        </Values>
+      </DefaultValue>
+      <Prompt>pShowRate</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pShowDate">
+      <DataType>Boolean</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>=True</Value>
+        </Values>
+      </DefaultValue>
+      <Prompt>pShowDate</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pCompanyCulture">
+      <DataType>String</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>="en-US"</Value>
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>pCompanyCulture</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pRegionalCulture">
+      <DataType>String</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>="en-US"</Value>
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>pRegionalCulture</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pTemplateFont">
+      <DataType>String</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>="Open sans"</Value>
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>pTemplateFont</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pDecimalPlacesAmt">
+      <DataType>Integer</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>=2</Value>
+        </Values>
+      </DefaultValue>
+      <Prompt>pDecimalPlacesAmt</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="plblExpenses">
+      <DataType>String</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:nil="true" />
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>plblExpenses</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pShowMemo">
+      <DataType>Integer</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>=1</Value>
+        </Values>
+      </DefaultValue>
+      <Prompt>pShowMemo</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pHideNBExpenseEntry">
+      <DataType>Boolean</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>=False</Value>
+        </Values>
+      </DefaultValue>
+      <Prompt>pHideNBExpenseEntry</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pTEMemoFont">
+      <DataType>String</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>="Open sans"</Value>
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>pTEMemoFont</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pTEMemoFontSize">
+      <DataType>String</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>="9pt"</Value>
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>pTEMemoFontSize</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pDecimalPlacesUnits">
+      <DataType>Integer</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>=2</Value>
+        </Values>
+      </DefaultValue>
+      <Prompt>pDecimalPlacesUnits</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pGroupBy">
+      <DataType>String</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>="Date"</Value>
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>pGroupBy</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pShowDetail">
+      <DataType>Boolean</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>=True</Value>
+        </Values>
+      </DefaultValue>
+      <Prompt>pShowDetail</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="plblEmployee">
+      <DataType>String</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>="Employee"</Value>
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>plblEmployee</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="EntrySort">
+      <DataType>String</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>="Ascending"</Value>
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>EntrySort</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="Expenses">
+      <DataType>String</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>="Name"</Value>
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>Expenses</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="eShowSubTotals">
+      <DataType>Boolean</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>=True</Value>
+        </Values>
+      </DefaultValue>
+      <Prompt>eShowSubTotals</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pShowAmount">
+      <DataType>Boolean</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>=True</Value>
+        </Values>
+      </DefaultValue>
+      <Prompt>pShowAmount</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pShowExpUnits">
+      <DataType>Boolean</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>=False</Value>
+        </Values>
+      </DefaultValue>
+      <Prompt>pShowExpUnits</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pParentProjectName">
+      <DataType>String</DataType>
+      <DefaultValue>
+        <Values>
+          <Value>=""</Value>
+        </Values>
+      </DefaultValue>
+      <Prompt>pParentProjectName</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+  </ReportParameters>
+  <ReportParametersLayout>
+    <GridLayoutDefinition>
+      <NumberOfColumns>8</NumberOfColumns>
+      <NumberOfRows>3</NumberOfRows>
+      <CellDefinitions>
+        <CellDefinition>
+          <ColumnIndex>0</ColumnIndex>
+          <RowIndex>0</RowIndex>
+          <ParameterName>pConnectionString</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>1</ColumnIndex>
+          <RowIndex>0</RowIndex>
+          <ParameterName>pInvoiceNumber</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>2</ColumnIndex>
+          <RowIndex>0</RowIndex>
+          <ParameterName>pShowUnits</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>3</ColumnIndex>
+          <RowIndex>0</RowIndex>
+          <ParameterName>pShowRate</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>4</ColumnIndex>
+          <RowIndex>0</RowIndex>
+          <ParameterName>pShowDate</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>5</ColumnIndex>
+          <RowIndex>0</RowIndex>
+          <ParameterName>pCompanyCulture</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>6</ColumnIndex>
+          <RowIndex>0</RowIndex>
+          <ParameterName>pRegionalCulture</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>7</ColumnIndex>
+          <RowIndex>0</RowIndex>
+          <ParameterName>pTemplateFont</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>0</ColumnIndex>
+          <RowIndex>1</RowIndex>
+          <ParameterName>pDecimalPlacesAmt</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>1</ColumnIndex>
+          <RowIndex>1</RowIndex>
+          <ParameterName>plblExpenses</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>2</ColumnIndex>
+          <RowIndex>1</RowIndex>
+          <ParameterName>pShowMemo</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>3</ColumnIndex>
+          <RowIndex>1</RowIndex>
+          <ParameterName>pHideNBExpenseEntry</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>4</ColumnIndex>
+          <RowIndex>1</RowIndex>
+          <ParameterName>pTEMemoFont</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>5</ColumnIndex>
+          <RowIndex>1</RowIndex>
+          <ParameterName>pTEMemoFontSize</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>6</ColumnIndex>
+          <RowIndex>1</RowIndex>
+          <ParameterName>pDecimalPlacesUnits</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>7</ColumnIndex>
+          <RowIndex>1</RowIndex>
+          <ParameterName>pGroupBy</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>0</ColumnIndex>
+          <RowIndex>2</RowIndex>
+          <ParameterName>pShowDetail</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>1</ColumnIndex>
+          <RowIndex>2</RowIndex>
+          <ParameterName>plblEmployee</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>2</ColumnIndex>
+          <RowIndex>2</RowIndex>
+          <ParameterName>EntrySort</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>3</ColumnIndex>
+          <RowIndex>2</RowIndex>
+          <ParameterName>Expenses</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>4</ColumnIndex>
+          <RowIndex>2</RowIndex>
+          <ParameterName>eShowSubTotals</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>5</ColumnIndex>
+          <RowIndex>2</RowIndex>
+          <ParameterName>pShowAmount</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>6</ColumnIndex>
+          <RowIndex>2</RowIndex>
+          <ParameterName>pShowExpUnits</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>7</ColumnIndex>
+          <RowIndex>2</RowIndex>
+          <ParameterName>pParentProjectName</ParameterName>
+        </CellDefinition>
+      </CellDefinitions>
+    </GridLayoutDefinition>
+  </ReportParametersLayout>
+  <Code>Function HTMLDecode(byVal EncodedString) As String
+  Dim DecodedString, i
+  DecodedString = EncodedString
+  DecodedString = Replace(DecodedString, "&amp;quot;", chr(34) )
+  DecodedString = Replace(DecodedString, "&amp;lt;"  , chr(60) )
+  DecodedString = Replace(DecodedString, "&amp;gt;"  , chr(62) )
+  DecodedString = Replace(DecodedString, "&amp;amp;" , chr(38) )
+  DecodedString = Replace(DecodedString, "&amp;nbsp;", chr(32) )
+  For i = 1 to 255
+    DecodedString = Replace(DecodedString, "&amp;#" &amp; i &amp; ";", chr( i ) )
+  Next
+  Return DecodedString
+End Function
+
+' Apply fixed typography only to the HTML memo in EB_Vendor2.
+Public Function EBVendor2FixedFont(ByVal memo As Object) As String
+  If memo Is Nothing OrElse System.Convert.IsDBNull(memo) Then Return ""
+  Dim html As String = HTMLDecode(System.Convert.ToString(memo))
+  Return System.Text.RegularExpressions.Regex.Replace(html, "&lt;[a-z][a-z0-9]*\b(?:[^&lt;&gt;""']|""[^""]*""|'[^']*')*&gt;", New System.Text.RegularExpressions.MatchEvaluator(AddressOf EBVendor2FixedFontTag), System.Text.RegularExpressions.RegexOptions.IgnoreCase)
+End Function
+
+Private Function EBVendor2FixedFontTag(ByVal tagMatch As System.Text.RegularExpressions.Match) As String
+  Dim tag As String = tagMatch.Value
+  Dim fixedCss As String = "font-family:Open Sans;font-size:8pt;"
+  Dim foundStyle As Boolean = False
+  ' Match complete attributes so quoted values are not mistaken for attributes.
+  Dim attributes As System.Text.RegularExpressions.MatchCollection = System.Text.RegularExpressions.Regex.Matches(tag, "\s+(?&lt;name&gt;[\w:-]+)\s*=\s*(?:""(?&lt;value&gt;[^""]*)""|'(?&lt;value&gt;[^']*)'|(?&lt;value&gt;[^\s&gt;]+?)(?=\s|/?&gt;))")
+  For i As Integer = attributes.Count - 1 To 0 Step -1
+    Dim attribute As System.Text.RegularExpressions.Match = attributes(i)
+    If System.String.Equals(attribute.Groups("name").Value, "style", System.StringComparison.OrdinalIgnoreCase) Then
+      Dim css As String = attribute.Groups("value").Value
+      ' Keep other CSS, including weight, color, and paragraph formatting.
+      css = System.Text.RegularExpressions.Regex.Replace(css, "(^|(?&lt;=;))\s*font(?:-family|-size)?\s*:[^;]*(?:;|$)", "", System.Text.RegularExpressions.RegexOptions.IgnoreCase)
+      css = css.Trim().TrimEnd(";"c)
+      If css.Length &gt; 0 Then css = css &amp; ";"
+      Dim replacement As String = " style=""" &amp; css.Replace("""", "&amp;quot;") &amp; fixedCss &amp; """"
+      tag = tag.Remove(attribute.Index, attribute.Length).Insert(attribute.Index, replacement)
+      foundStyle = True
+    End If
+  Next
+  If Not foundStyle Then
+    Dim insertAt As Integer = tag.Length - 1
+    If tag.Chars(insertAt - 1) = "/"c Then insertAt = insertAt - 1
+    tag = tag.Insert(insertAt, " style=""" &amp; fixedCss &amp; """")
+  End If
+  Return tag
+End Function
+</Code>
+  <Variables>
+    <Variable Name="LabelHeaderandFooterLines">
+      <Value>#dde1ea</Value>
+    </Variable>
+    <Variable Name="DetailGroupandTotalLines">
+      <Value>#e8ebf1</Value>
+    </Variable>
+  </Variables>
+</Report>

@@ -1,0 +1,2730 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Report xmlns="http://schemas.microsoft.com/sqlserver/reporting/2016/01/reportdefinition" xmlns:rd="http://schemas.microsoft.com/SQLServer/reporting/reportdesigner">
+  <AutoRefresh>0</AutoRefresh>
+  <DataSources>
+    <DataSource Name="BQE_GlobalDataSource">
+      <ConnectionProperties>
+        <DataProvider>SQL</DataProvider>
+        <ConnectString>=Parameters!pConnectionString.Value</ConnectString>
+      </ConnectionProperties>
+      <rd:SecurityType>None</rd:SecurityType>
+      <rd:DataSourceID>04e4af47-843a-4855-bcf6-7290429dddcb</rd:DataSourceID>
+    </DataSource>
+  </DataSources>
+  <DataSets>
+    <DataSet Name="BQE_DS_CustomLabels">
+      <Query>
+        <DataSourceName>BQE_GlobalDataSource</DataSourceName>
+        <QueryParameters>
+          <QueryParameter Name="@pTimeOffset">
+            <Value>=Parameters!pTimeOffset.Value</Value>
+          </QueryParameter>
+        </QueryParameters>
+        <CommandText>SELECT        EntityType, cFieldName, cFieldCaption
+,
+CONVERT(DATE,dbo.BQE_UDF_GetStartDateWithOffset( 1,GETDATE(),@pTimeOffset)) ConvertedTimeZone
+FROM            CustomLabel where EntityType IN(16,6,8) and cFieldName='Caption'</CommandText>
+      </Query>
+      <Fields>
+        <Field Name="EntityType">
+          <DataField>EntityType</DataField>
+          <rd:TypeName>System.Int32</rd:TypeName>
+        </Field>
+        <Field Name="cFieldName">
+          <DataField>cFieldName</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="cFieldCaption">
+          <DataField>cFieldCaption</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="ConvertedTimeZone">
+          <DataField>ConvertedTimeZone</DataField>
+          <rd:UserDefined>true</rd:UserDefined>
+        </Field>
+      </Fields>
+    </DataSet>
+    <DataSet Name="BQE_DS_ProjectContractAnalysis">
+      <Query>
+        <DataSourceName>BQE_GlobalDataSource</DataSourceName>
+        <QueryParameters>
+          <QueryParameter Name="@BilledToMM">
+            <Value>=Parameters!BilledToMM.Value</Value>
+            <rd:UserDefined>true</rd:UserDefined>
+          </QueryParameter>
+          <QueryParameter Name="@ChartStartMM">
+            <Value>=Parameters!ChartStartMM.Value</Value>
+            <rd:UserDefined>true</rd:UserDefined>
+          </QueryParameter>
+          <QueryParameter Name="@DueDatesMM">
+            <Value>=Parameters!DueDatesMM.Value</Value>
+            <rd:UserDefined>true</rd:UserDefined>
+          </QueryParameter>
+          <QueryParameter Name="@PeriodCountMM">
+            <Value>=Parameters!PeriodCountMM.Value</Value>
+            <rd:UserDefined>true</rd:UserDefined>
+          </QueryParameter>
+          <QueryParameter Name="@PeriodTypeMM">
+            <Value>=Parameters!PeriodTypeMM.Value</Value>
+            <rd:UserDefined>true</rd:UserDefined>
+          </QueryParameter>
+        </QueryParameters>
+        <CommandText>="DECLARE @TaxMode AS INT; SET @TaxMode = ( SELECT CASE WHEN ISNULL( ( SELECT Value FROM GlobalSetting WHERE Name = 'FRMBILLREV_CONTRACT_AMOUNT_TAX' ), 0 ) = 1 THEN 3 WHEN ISNULL( ( SELECT Value FROM GlobalSetting WHERE Name = 'CONTRACT_AMOUNT_EXCLUDE_ITEM_TAX' ), 0 ) = 0 THEN 2 ELSE 1 END ); DECLARE @ChartStart DATE = DATEADD( month, DATEDIFF(month, 0, @ChartStartMM), 0 ); DECLARE @BillingTo DATE = EOMONTH(@BilledToMM); DECLARE @ForecastStart DATE = DATEADD(day, 1, @BilledToMM); DECLARE @Periods INT = (@PeriodCountMM); DECLARE @PeriodsType NVARCHAR(200)= (@PeriodTypeMM); DECLARE @ChartEnd DATE = CASE WHEN @PeriodsType = 'Month' THEN EOMONTH( DATEADD(month, @Periods -1, @ChartStart) ) WHEN @PeriodsType = 'Quarter' THEN EOMONTH( DATEADD( month, (@Periods * 3) -1, @ChartStart ) ) ELSE EOMONTH( DATEADD( month, (@Periods * 12) -1, @ChartStart ) ) END; WITH ChartCTE AS ( SELECT @ChartStart AS MonthStart, ( CASE WHEN @PeriodsType = 'Month' THEN EOMONTH(@ChartStart) WHEN @PeriodsType = 'Quarter' THEN EOMONTH( DATEADD(month, 2, @ChartStart) ) ELSE EOMONTH( DATEADD( Year, 0, DATEFROMPARTS( YEAR(@ChartStart), 12, 31 ) ) ) END ) AS MonthEnd, CAST( 0 AS DECIMAL(32, 8) ) AS Amount, 'Billed' AS AmountType, @PeriodsType AS PeriodType, @Periods AS PeriodCount, @ChartStart AS ChartStart, @ChartEnd AS ChartEnd, @BillingTo AS BillingTo, @ForecastStart AS ForecastStart, Project.Project_ID AS Project_ID, Project.ProjectID AS ProjectID, ISNULL(Project.ProjectConAmt, 0) AS ProjectConAmt, Project.ProjectName AS ProjectName, Project.DisplayProject AS DisplayProject, Project.SortSequence AS SortSequence, Project.ProjectStartDate AS ProjectStartDate, CASE WHEN Project.DueDate IS NULL THEN 'Y' ELSE 'N' END AS DueDateYellow, Project.DueDate AS DueDate, CASE WHEN Project.DueDate IS NULL OR Project.ProjectStartDate IS NULL OR Project.DueDate &lt; @ChartStart OR Project.DueDate &lt; @ForecastStart THEN 0 WHEN Project.ProjectStartDate &gt;= @ForecastStart THEN DATEDIFF(DAY, Project.ProjectStartDate, Project.DueDate) + 1 ELSE DATEDIFF(DAY, @ForecastStart, Project.DueDate) + 1 END AS NumOfDaysLeft, Parent.Project_ID AS ParentProject_ID, Parent.ProjectID AS ParentProjectID, Parent.ProjectName AS ParentProjectName, Client.Client_ID AS Client_ID, CASE WHEN ISNULL(ClientCompany, '') = '' THEN CASE WHEN LTRIM( RTRIM( COALESCE( NULLIF(Client.ClientFName, '')+ ' ', '' )+ COALESCE( NULLIF(Client.ClientLName, ''), '' ) ) ) = '' THEN Client.ClientID ELSE LTRIM( RTRIM( COALESCE( NULLIF(Client.ClientFName, '')+ ' ', '' )+ COALESCE( NULLIF(Client.ClientLName, ''), '' ) ) ) END ELSE ClientCompany END AS ClientID, ProjectManager.EmployeeID AS ProjectManagerID, ISNULL( ( SELECT ( CASE WHEN @TaxMode = 1 THEN ISNULL( SUM( ROUND( ISNULL(ServiceAmt, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraAmount, 0), 2 ) ), 0 ) WHEN @TaxMode = 2 THEN ISNULL( SUM( ROUND( ISNULL(ServiceAmt, 0), 2 ) ) + SUM( ROUND( ISNULL(ServiceTaxAmt, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraAmount, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraTaxAmount, 0), 2 ) ), 0 ) WHEN @TaxMode = 3 AND MAX(MST.Rule_id) IS NOT NULL AND MAX(MET.Rule_id) IS NOT NULL THEN ISNULL( ( SUM( ROUND( ISNULL(ServiceAmt, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraAmount, 0), 2 ) ) ) + ( SUM( ROUND( ISNULL(ServiceTaxAmt, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraTaxAmount, 0), 2 ) ) ) + ROUND( ( SUM( ROUND( ISNULL(ServiceAmt, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraAmount, 0), 2 ) ) ) + ( SUM( ROUND( ISNULL(MSTAmount, 0), 2 ) ) - SUM( ROUND( ISNULL(MSTExtraAmount, 0), 2 ) ) ), 2 ), 0 ) WHEN @TaxMode = 3 AND MAX(MST.Rule_id) IS NOT NULL AND MAX(MET.Rule_id) IS NULL THEN ISNULL( ( SUM( ROUND( ISNULL(ServiceAmt, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraAmount, 0), 2 ) ) ) + ( SUM( ROUND( ISNULL(ServiceTaxAmt, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraTaxAmount, 0), 2 ) ) ) + ROUND( ( SUM( ROUND( ISNULL(ServiceAmt, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraAmount, 0), 2 ) ) ) + ( SUM( ROUND( ISNULL(MSTAmount, 0), 2 ) ) - SUM( ROUND( ISNULL(MSTExtraAmount, 0), 2 ) ) ), 2 ), 0 ) WHEN @TaxMode = 3 AND MAX(MST.Rule_id) IS NULL AND MAX(MET.Rule_id) IS NOT NULL THEN ISNULL( ROUND( ( SUM( ROUND( ISNULL(ServiceAmt, 0), 2 ) ) + SUM( ROUND( ISNULL(ServiceTaxAmt, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraAmount, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraTaxAmount, 0), 2 ) ) ) + ( SUM( ROUND( ISNULL(MSTAmount, 0), 2 ) ) - SUM( ROUND( ISNULL(MSTExtraAmount, 0), 2 ) ) ), 2 ), 0 ) WHEN @TaxMode = 3 AND MAX(MST.Rule_id) IS NULL AND MAX(MET.Rule_id) IS NULL THEN ISNULL( ROUND( ( SUM( ROUND( ISNULL(ServiceAmt, 0), 2 ) ) + SUM( ROUND( ISNULL(ServiceTaxAmt, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraAmount, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraTaxAmount, 0), 2 ) ) ) + ( SUM( ROUND( ISNULL(MSTAmount, 0), 2 ) ) - SUM( ROUND( ISNULL(MSTExtraAmount, 0), 2 ) ) ), 2 ), 0 ) ELSE 0 END ) + ( CASE WHEN @TaxMode = 1 THEN ISNULL( SUM( ROUND( ISNULL(ExpAmt, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraExpAmount, 0), 2 ) ), 0 ) WHEN @TaxMode = 2 THEN ISNULL( SUM( ROUND( ISNULL(ExpAmt, 0), 2 ) ) + SUM( ROUND( ISNULL(ExpTaxAmt, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraExpAmount, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraExpTaxAmount, 0), 2 ) ), 0 ) WHEN @TaxMode = 3 AND MAX(MST.Rule_id) IS NOT NULL AND MAX(MET.Rule_id) IS NOT NULL THEN ISNULL( ( SUM( ROUND( ISNULL(ExpAmt, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraExpAmount, 0), 2 ) ) ) + ( SUM( ROUND( ISNULL(ExpTaxAmt, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraExpTaxAmount, 0), 2 ) ) ) + ROUND( ( SUM( ROUND( ISNULL(ExpAmt, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraExpAmount, 0), 2 ) ) ) + ( SUM( ROUND( ISNULL(METAmount, 0), 2 ) ) - SUM( ROUND( ISNULL(METExtraAmount, 0), 2 ) ) ), 2 ), 0 ) WHEN @TaxMode = 3 AND MAX(MST.Rule_id) IS NOT NULL AND MAX(MET.Rule_id) IS NULL THEN ISNULL( ROUND( SUM( ROUND( ISNULL(ExpAmt, 0), 2 ) ) + SUM( ROUND( ISNULL(ExpTaxAmt, 0), 2 ) ) + SUM( ROUND( ISNULL(METAmount, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraExpAmount, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraExpTaxAmount, 0), 2 ) ) - SUM( ROUND( ISNULL(METExtraAmount, 0), 2 ) ), 2 ), 0 ) WHEN @TaxMode = 3 AND MAX(MST.Rule_id) IS NULL AND MAX(MET.Rule_id) IS NOT NULL THEN ISNULL( ( SUM( ROUND( ISNULL(ExpAmt, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraExpAmount, 0), 2 ) ) ) + ( SUM( ROUND( ISNULL(ExpTaxAmt, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraExpTaxAmount, 0), 2 ) ) ) + ROUND( ( SUM( ROUND( ISNULL(ExpAmt, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraExpAmount, 0), 2 ) ) ) + ( SUM( ROUND( ISNULL(METAmount, 0), 2 ) ) - SUM( ROUND( ISNULL(METExtraAmount, 0), 2 ) ) ), 2 ), 0 ) WHEN @TaxMode = 3 AND MAX(MST.Rule_id) IS NULL AND MAX(MET.Rule_id) IS NULL THEN ISNULL( ROUND( SUM( ROUND( ISNULL(ExpAmt, 0), 2 ) ) + SUM( ROUND( ISNULL(ExpTaxAmt, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraExpAmount, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraExpTaxAmount, 0), 2 ) ) + ( SUM( ROUND( ISNULL(METAmount, 0), 2 ) ) - SUM( ROUND( ISNULL(METExtraAmount, 0), 2 ) ) ), 2 ), 0 ) ELSE 0 END ) AS ContractBilled FROM InvoiceDetail INNER JOIN Project ProjectSub ON InvoiceDetail.Project_ID = ProjectSub.Project_ID INNER JOIN Invoice ON InvoiceDetail.Invoice_ID = Invoice.Invoice_ID LEFT JOIN AssignedRules MST ON MST.Entity_ID = ProjectSub.Project_ID AND MST.Rule_id = '348CBA4D-5519-4697-927D-AED38BF7C490' LEFT JOIN AssignedRules MET ON MET.Entity_ID = ProjectSub.Project_ID AND MET.Rule_id = 'DF447D55-E9A9-4841-B788-CEDDD65434D9' WHERE InvoiceDetail.Project_ID = Project.Project_ID AND ProjectSub.ProjectName &lt;&gt; '70 Additional Services' AND Invoice.InvoiceType = 13 AND Invoice.IsDraft = 0 AND Invoice.InvoiceDate &lt;= @BillingTo ), 0 ) AS BilledToDate, ISNULL( ( SELECT ( CASE WHEN @TaxMode = 1 THEN ISNULL( SUM( ROUND( ISNULL(ServiceAmt, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraAmount, 0), 2 ) ), 0 ) WHEN @TaxMode = 2 THEN ISNULL( SUM( ROUND( ISNULL(ServiceAmt, 0), 2 ) ) + SUM( ROUND( ISNULL(ServiceTaxAmt, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraAmount, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraTaxAmount, 0), 2 ) ), 0 ) WHEN @TaxMode = 3 AND MAX(MST.Rule_id) IS NOT NULL AND MAX(MET.Rule_id) IS NOT NULL THEN ISNULL( ( SUM( ROUND( ISNULL(ServiceAmt, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraAmount, 0), 2 ) ) ) + ( SUM( ROUND( ISNULL(ServiceTaxAmt, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraTaxAmount, 0), 2 ) ) ) + ROUND( ( SUM( ROUND( ISNULL(ServiceAmt, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraAmount, 0), 2 ) ) ) + ( SUM( ROUND( ISNULL(MSTAmount, 0), 2 ) ) - SUM( ROUND( ISNULL(MSTExtraAmount, 0), 2 ) ) ), 2 ), 0 ) WHEN @TaxMode = 3 AND MAX(MST.Rule_id) IS NOT NULL AND MAX(MET.Rule_id) IS NULL THEN ISNULL( ( SUM( ROUND( ISNULL(ServiceAmt, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraAmount, 0), 2 ) ) ) + ( SUM( ROUND( ISNULL(ServiceTaxAmt, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraTaxAmount, 0), 2 ) ) ) + ROUND( ( SUM( ROUND( ISNULL(ServiceAmt, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraAmount, 0), 2 ) ) ) + ( SUM( ROUND( ISNULL(MSTAmount, 0), 2 ) ) - SUM( ROUND( ISNULL(MSTExtraAmount, 0), 2 ) ) ), 2 ), 0 ) WHEN @TaxMode = 3 AND MAX(MST.Rule_id) IS NULL AND MAX(MET.Rule_id) IS NOT NULL THEN ISNULL( ROUND( ( SUM( ROUND( ISNULL(ServiceAmt, 0), 2 ) ) + SUM( ROUND( ISNULL(ServiceTaxAmt, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraAmount, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraTaxAmount, 0), 2 ) ) ) + ( SUM( ROUND( ISNULL(MSTAmount, 0), 2 ) ) - SUM( ROUND( ISNULL(MSTExtraAmount, 0), 2 ) ) ), 2 ), 0 ) WHEN @TaxMode = 3 AND MAX(MST.Rule_id) IS NULL AND MAX(MET.Rule_id) IS NULL THEN ISNULL( ROUND( ( SUM( ROUND( ISNULL(ServiceAmt, 0), 2 ) ) + SUM( ROUND( ISNULL(ServiceTaxAmt, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraAmount, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraTaxAmount, 0), 2 ) ) ) + ( SUM( ROUND( ISNULL(MSTAmount, 0), 2 ) ) - SUM( ROUND( ISNULL(MSTExtraAmount, 0), 2 ) ) ), 2 ), 0 ) ELSE 0 END ) + ( CASE WHEN @TaxMode = 1 THEN ISNULL( SUM( ROUND( ISNULL(ExpAmt, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraExpAmount, 0), 2 ) ), 0 ) WHEN @TaxMode = 2 THEN ISNULL( SUM( ROUND( ISNULL(ExpAmt, 0), 2 ) ) + SUM( ROUND( ISNULL(ExpTaxAmt, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraExpAmount, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraExpTaxAmount, 0), 2 ) ), 0 ) WHEN @TaxMode = 3 AND MAX(MST.Rule_id) IS NOT NULL AND MAX(MET.Rule_id) IS NOT NULL THEN ISNULL( ( SUM( ROUND( ISNULL(ExpAmt, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraExpAmount, 0), 2 ) ) ) + ( SUM( ROUND( ISNULL(ExpTaxAmt, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraExpTaxAmount, 0), 2 ) ) ) + ROUND( ( SUM( ROUND( ISNULL(ExpAmt, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraExpAmount, 0), 2 ) ) ) + ( SUM( ROUND( ISNULL(METAmount, 0), 2 ) ) - SUM( ROUND( ISNULL(METExtraAmount, 0), 2 ) ) ), 2 ), 0 ) WHEN @TaxMode = 3 AND MAX(MST.Rule_id) IS NOT NULL AND MAX(MET.Rule_id) IS NULL THEN ISNULL( ROUND( SUM( ROUND( ISNULL(ExpAmt, 0), 2 ) ) + SUM( ROUND( ISNULL(ExpTaxAmt, 0), 2 ) ) + SUM( ROUND( ISNULL(METAmount, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraExpAmount, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraExpTaxAmount, 0), 2 ) ) - SUM( ROUND( ISNULL(METExtraAmount, 0), 2 ) ), 2 ), 0 ) WHEN @TaxMode = 3 AND MAX(MST.Rule_id) IS NULL AND MAX(MET.Rule_id) IS NOT NULL THEN ISNULL( ( SUM( ROUND( ISNULL(ExpAmt, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraExpAmount, 0), 2 ) ) ) + ( SUM( ROUND( ISNULL(ExpTaxAmt, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraExpTaxAmount, 0), 2 ) ) ) + ROUND( ( SUM( ROUND( ISNULL(ExpAmt, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraExpAmount, 0), 2 ) ) ) + ( SUM( ROUND( ISNULL(METAmount, 0), 2 ) ) - SUM( ROUND( ISNULL(METExtraAmount, 0), 2 ) ) ), 2 ), 0 ) WHEN @TaxMode = 3 AND MAX(MST.Rule_id) IS NULL AND MAX(MET.Rule_id) IS NULL THEN ISNULL( ROUND( SUM( ROUND( ISNULL(ExpAmt, 0), 2 ) ) + SUM( ROUND( ISNULL(ExpTaxAmt, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraExpAmount, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraExpTaxAmount, 0), 2 ) ) + ( SUM( ROUND( ISNULL(METAmount, 0), 2 ) ) - SUM( ROUND( ISNULL(METExtraAmount, 0), 2 ) ) ), 2 ), 0 ) ELSE 0 END ) AS ContractBilled FROM InvoiceDetail INNER JOIN Project ProjectSub ON InvoiceDetail.Project_ID = ProjectSub.Project_ID INNER JOIN Invoice ON InvoiceDetail.Invoice_ID = Invoice.Invoice_ID LEFT JOIN AssignedRules MST ON MST.Entity_ID = ProjectSub.Project_ID AND MST.Rule_id = '348CBA4D-5519-4697-927D-AED38BF7C490' LEFT JOIN AssignedRules MET ON MET.Entity_ID = ProjectSub.Project_ID AND MET.Rule_id = 'DF447D55-E9A9-4841-B788-CEDDD65434D9' WHERE InvoiceDetail.Project_ID = Project.Project_ID AND ProjectSub.ProjectName = '70 Additional Services' AND Invoice.InvoiceType = 13 AND Invoice.IsDraft = 0 AND Invoice.InvoiceDate &lt;= @BillingTo ), 0 ) AS BTD70AddServ FROM Project " &amp; Parameters!pProjectControl.Value &amp; " " &amp; Parameters!pWhereParent.Value &amp; " " &amp; Parameters!pProjectGroup.Value &amp; " " &amp; Parameters!pProjectCF.Value &amp; " INNER JOIN Project Parent ON ISNULL( Project.RootProject_ID, Project.Project_ID ) = Parent.Project_ID INNER JOIN Client ON Project.Client_ID = Client.Client_ID " &amp; Parameters!pClientGroup.Value &amp; " " &amp; Parameters!pClientCF.Value &amp; " LEFT JOIN Employee ProjectManager ON ProjectManager.Employee_ID = Project.Employee_ID LEFT JOIN Employee ClientManager ON ClientManager.Employee_ID = Client.Employee_ID LEFT JOIN Employee Principal ON Principal.Employee_ID = Project.Principal_ID LEFT JOIN Employee Originator ON Originator.Employee_ID = Project.Originator_ID WHERE ISNULL(Project.ProjectType, 0) = 0 AND ( (@DueDatesMM = 'True' AND Project.DueDate IS NOT NULL) OR (@DueDatesMM = 'False' AND Project.DueDate IS NULL) OR (@DueDatesMM = 'Both') ) AND ( ( @ForecastStart &gt; ( CASE WHEN @PeriodsType = 'Month' THEN EOMONTH(@ChartStart) WHEN @PeriodsType = 'Quarter' THEN EOMONTH( DATEADD(month, 2, @ChartStart) ) ELSE EOMONTH( DATEADD(month, 11, @ChartStart) ) END ) ) OR ( @ForecastStart &gt; @ChartStart AND ( @ForecastStart &lt;= ( CASE WHEN @PeriodsType = 'Month' THEN EOMONTH(@ChartStart) WHEN @PeriodsType = 'Quarter' THEN EOMONTH( DATEADD(month, 2, @ChartStart) ) ELSE EOMONTH( DATEADD(month, 11, @ChartStart) ) END ) ) ) ) " &amp; REPLACE(Parameters!pWhereClause.Value," Project.ProjectStatus "," Parent.ProjectStatus" ) &amp; " UNION ALL SELECT DATEADD(day, 1, ChartCTE.MonthEnd) AS MonthStart, ( CASE WHEN @PeriodsType = 'Month' THEN EOMONTH( DATEADD(day, 1, ChartCTE.MonthEnd) ) WHEN @PeriodsType = 'Q' THEN EOMONTH( DATEADD( month, 2, DATEADD(day, 1, ChartCTE.MonthEnd) ) ) ELSE EOMONTH( DATEADD( month, 11, DATEADD(day, 1, ChartCTE.MonthEnd) ) ) END ) AS MonthEnd, CAST( 0 AS DECIMAL(32, 8) ) AS Amount, AmountType, PeriodType, PeriodCount, ChartStart, ChartEnd, BillingTo, ForecastStart, Project_ID, ProjectID, ProjectConAmt, ProjectName, DisplayProject, SortSequence, ProjectStartDate, DueDateYellow, DueDate, NumOfDaysLeft, ParentProject_ID, ParentProjectID, ParentProjectName, Client_ID, ClientID, ProjectManagerID, BilledToDate, BTD70AddServ FROM ChartCTE WHERE ( CASE WHEN @PeriodsType = 'Month' THEN EOMONTH( DATEADD(day, 1, ChartCTE.MonthEnd) ) WHEN @PeriodsType = 'Quarter' THEN EOMONTH( DATEADD( month, 2, DATEADD(day, 1, ChartCTE.MonthEnd) ) ) ELSE EOMONTH( DATEADD( month, 11, DATEADD(day, 1, ChartCTE.MonthEnd) ) ) END ) &lt;= @ChartEnd AND ( ( @ForecastStart &gt; ( CASE WHEN @PeriodsType = 'Month' THEN EOMONTH( DATEADD(day, 1, ChartCTE.MonthEnd) ) WHEN @PeriodsType = 'Quarter' THEN EOMONTH( DATEADD( month, 2, DATEADD(day, 1, ChartCTE.MonthEnd) ) ) ELSE EOMONTH( DATEADD( month, 11, DATEADD(day, 1, ChartCTE.MonthEnd) ) ) END ) ) OR ( @ForecastStart &gt; DATEADD(day, 1, ChartCTE.MonthEnd) AND ( @ForecastStart &lt;= ( CASE WHEN @PeriodsType = 'Month' THEN EOMONTH( DATEADD(day, 1, ChartCTE.MonthEnd) ) WHEN @PeriodsType = 'Quarter' THEN EOMONTH( DATEADD( month, 2, DATEADD(day, 1, ChartCTE.MonthEnd) ) ) ELSE EOMONTH( DATEADD( month, 11, DATEADD(day, 1, ChartCTE.MonthEnd) ) ) END ) ) ) ) ), ChartCTE2 AS ( SELECT @ChartStart AS MonthStart, ( CASE WHEN @PeriodsType = 'Month' THEN EOMONTH(@ChartStart) WHEN @PeriodsType = 'Quarter' THEN EOMONTH( DATEADD(month, 2, @ChartStart) ) ELSE EOMONTH( DATEADD( Year, 0, DATEFROMPARTS( YEAR(@ChartStart), 12, 31 ) ) ) END ) AS MonthEnd, CAST( 0 AS DECIMAL(32, 8) ) AS Amount, 'Forecast' AS AmountType, @PeriodsType AS PeriodType, @Periods AS PeriodCount, @ChartStart AS ChartStart, @ChartEnd AS ChartEnd, @BillingTo AS BillingTo, @ForecastStart AS ForecastStart, Project.Project_ID AS Project_ID, Project.ProjectID AS ProjectID, ISNULL(Project.ProjectConAmt, 0) AS ProjectConAmt, Project.ProjectName AS ProjectName, Project.DisplayProject AS DisplayProject, Project.SortSequence AS SortSequence, Project.ProjectStartDate AS ProjectStartDate, CASE WHEN Project.DueDate IS NULL THEN 'Y' ELSE 'N' END AS DueDateYellow, Project.DueDate AS DueDate, CASE WHEN Project.DueDate IS NULL OR Project.ProjectStartDate IS NULL OR Project.DueDate &lt; @ChartStart OR Project.DueDate &lt; @ForecastStart THEN 0 WHEN Project.ProjectStartDate &gt;= @ForecastStart THEN DATEDIFF(DAY, Project.ProjectStartDate, Project.DueDate) + 1 ELSE DATEDIFF(DAY, @ForecastStart, Project.DueDate) + 1 END AS NumOfDaysLeft, Parent.Project_ID AS ParentProject_ID, Parent.ProjectID AS ParentProjectID, Parent.ProjectName AS ParentProjectName, Client.Client_ID AS Client_ID, CASE WHEN ISNULL(ClientCompany, '') = '' THEN CASE WHEN LTRIM( RTRIM( COALESCE( NULLIF(Client.ClientFName, '')+ ' ', '' )+ COALESCE( NULLIF(Client.ClientLName, ''), '' ) ) ) = '' THEN Client.ClientID ELSE LTRIM( RTRIM( COALESCE( NULLIF(Client.ClientFName, '')+ ' ', '' )+ COALESCE( NULLIF(Client.ClientLName, ''), '' ) ) ) END ELSE ClientCompany END AS ClientID, ProjectManager.EmployeeID AS ProjectManagerID, ISNULL( ( SELECT ( CASE WHEN @TaxMode = 1 THEN ISNULL( SUM( ROUND( ISNULL(ServiceAmt, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraAmount, 0), 2 ) ), 0 ) WHEN @TaxMode = 2 THEN ISNULL( SUM( ROUND( ISNULL(ServiceAmt, 0), 2 ) ) + SUM( ROUND( ISNULL(ServiceTaxAmt, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraAmount, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraTaxAmount, 0), 2 ) ), 0 ) WHEN @TaxMode = 3 AND MAX(MST.Rule_id) IS NOT NULL AND MAX(MET.Rule_id) IS NOT NULL THEN ISNULL( ( SUM( ROUND( ISNULL(ServiceAmt, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraAmount, 0), 2 ) ) ) + ( SUM( ROUND( ISNULL(ServiceTaxAmt, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraTaxAmount, 0), 2 ) ) ) + ROUND( ( SUM( ROUND( ISNULL(ServiceAmt, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraAmount, 0), 2 ) ) ) + ( SUM( ROUND( ISNULL(MSTAmount, 0), 2 ) ) - SUM( ROUND( ISNULL(MSTExtraAmount, 0), 2 ) ) ), 2 ), 0 ) WHEN @TaxMode = 3 AND MAX(MST.Rule_id) IS NOT NULL AND MAX(MET.Rule_id) IS NULL THEN ISNULL( ( SUM( ROUND( ISNULL(ServiceAmt, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraAmount, 0), 2 ) ) ) + ( SUM( ROUND( ISNULL(ServiceTaxAmt, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraTaxAmount, 0), 2 ) ) ) + ROUND( ( SUM( ROUND( ISNULL(ServiceAmt, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraAmount, 0), 2 ) ) ) + ( SUM( ROUND( ISNULL(MSTAmount, 0), 2 ) ) - SUM( ROUND( ISNULL(MSTExtraAmount, 0), 2 ) ) ), 2 ), 0 ) WHEN @TaxMode = 3 AND MAX(MST.Rule_id) IS NULL AND MAX(MET.Rule_id) IS NOT NULL THEN ISNULL( ROUND( ( SUM( ROUND( ISNULL(ServiceAmt, 0), 2 ) ) + SUM( ROUND( ISNULL(ServiceTaxAmt, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraAmount, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraTaxAmount, 0), 2 ) ) ) + ( SUM( ROUND( ISNULL(MSTAmount, 0), 2 ) ) - SUM( ROUND( ISNULL(MSTExtraAmount, 0), 2 ) ) ), 2 ), 0 ) WHEN @TaxMode = 3 AND MAX(MST.Rule_id) IS NULL AND MAX(MET.Rule_id) IS NULL THEN ISNULL( ROUND( ( SUM( ROUND( ISNULL(ServiceAmt, 0), 2 ) ) + SUM( ROUND( ISNULL(ServiceTaxAmt, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraAmount, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraTaxAmount, 0), 2 ) ) ) + ( SUM( ROUND( ISNULL(MSTAmount, 0), 2 ) ) - SUM( ROUND( ISNULL(MSTExtraAmount, 0), 2 ) ) ), 2 ), 0 ) ELSE 0 END ) + ( CASE WHEN @TaxMode = 1 THEN ISNULL( SUM( ROUND( ISNULL(ExpAmt, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraExpAmount, 0), 2 ) ), 0 ) WHEN @TaxMode = 2 THEN ISNULL( SUM( ROUND( ISNULL(ExpAmt, 0), 2 ) ) + SUM( ROUND( ISNULL(ExpTaxAmt, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraExpAmount, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraExpTaxAmount, 0), 2 ) ), 0 ) WHEN @TaxMode = 3 AND MAX(MST.Rule_id) IS NOT NULL AND MAX(MET.Rule_id) IS NOT NULL THEN ISNULL( ( SUM( ROUND( ISNULL(ExpAmt, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraExpAmount, 0), 2 ) ) ) + ( SUM( ROUND( ISNULL(ExpTaxAmt, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraExpTaxAmount, 0), 2 ) ) ) + ROUND( ( SUM( ROUND( ISNULL(ExpAmt, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraExpAmount, 0), 2 ) ) ) + ( SUM( ROUND( ISNULL(METAmount, 0), 2 ) ) - SUM( ROUND( ISNULL(METExtraAmount, 0), 2 ) ) ), 2 ), 0 ) WHEN @TaxMode = 3 AND MAX(MST.Rule_id) IS NOT NULL AND MAX(MET.Rule_id) IS NULL THEN ISNULL( ROUND( SUM( ROUND( ISNULL(ExpAmt, 0), 2 ) ) + SUM( ROUND( ISNULL(ExpTaxAmt, 0), 2 ) ) + SUM( ROUND( ISNULL(METAmount, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraExpAmount, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraExpTaxAmount, 0), 2 ) ) - SUM( ROUND( ISNULL(METExtraAmount, 0), 2 ) ), 2 ), 0 ) WHEN @TaxMode = 3 AND MAX(MST.Rule_id) IS NULL AND MAX(MET.Rule_id) IS NOT NULL THEN ISNULL( ( SUM( ROUND( ISNULL(ExpAmt, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraExpAmount, 0), 2 ) ) ) + ( SUM( ROUND( ISNULL(ExpTaxAmt, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraExpTaxAmount, 0), 2 ) ) ) + ROUND( ( SUM( ROUND( ISNULL(ExpAmt, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraExpAmount, 0), 2 ) ) ) + ( SUM( ROUND( ISNULL(METAmount, 0), 2 ) ) - SUM( ROUND( ISNULL(METExtraAmount, 0), 2 ) ) ), 2 ), 0 ) WHEN @TaxMode = 3 AND MAX(MST.Rule_id) IS NULL AND MAX(MET.Rule_id) IS NULL THEN ISNULL( ROUND( SUM( ROUND( ISNULL(ExpAmt, 0), 2 ) ) + SUM( ROUND( ISNULL(ExpTaxAmt, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraExpAmount, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraExpTaxAmount, 0), 2 ) ) + ( SUM( ROUND( ISNULL(METAmount, 0), 2 ) ) - SUM( ROUND( ISNULL(METExtraAmount, 0), 2 ) ) ), 2 ), 0 ) ELSE 0 END ) AS ContractBilled FROM InvoiceDetail INNER JOIN Project ProjectSub ON InvoiceDetail.Project_ID = ProjectSub.Project_ID INNER JOIN Invoice ON InvoiceDetail.Invoice_ID = Invoice.Invoice_ID LEFT JOIN AssignedRules MST ON MST.Entity_ID = ProjectSub.Project_ID AND MST.Rule_id = '348CBA4D-5519-4697-927D-AED38BF7C490' LEFT JOIN AssignedRules MET ON MET.Entity_ID = ProjectSub.Project_ID AND MET.Rule_id = 'DF447D55-E9A9-4841-B788-CEDDD65434D9' WHERE InvoiceDetail.Project_ID = Project.Project_ID AND ProjectSub.ProjectName &lt;&gt; '70 Additional Services' AND Invoice.InvoiceType = 13 AND Invoice.IsDraft = 0 AND Invoice.InvoiceDate &lt;= @BillingTo ), 0 ) AS BilledToDate, ISNULL( ( SELECT ( CASE WHEN @TaxMode = 1 THEN ISNULL( SUM( ROUND( ISNULL(ServiceAmt, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraAmount, 0), 2 ) ), 0 ) WHEN @TaxMode = 2 THEN ISNULL( SUM( ROUND( ISNULL(ServiceAmt, 0), 2 ) ) + SUM( ROUND( ISNULL(ServiceTaxAmt, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraAmount, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraTaxAmount, 0), 2 ) ), 0 ) WHEN @TaxMode = 3 AND MAX(MST.Rule_id) IS NOT NULL AND MAX(MET.Rule_id) IS NOT NULL THEN ISNULL( ( SUM( ROUND( ISNULL(ServiceAmt, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraAmount, 0), 2 ) ) ) + ( SUM( ROUND( ISNULL(ServiceTaxAmt, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraTaxAmount, 0), 2 ) ) ) + ROUND( ( SUM( ROUND( ISNULL(ServiceAmt, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraAmount, 0), 2 ) ) ) + ( SUM( ROUND( ISNULL(MSTAmount, 0), 2 ) ) - SUM( ROUND( ISNULL(MSTExtraAmount, 0), 2 ) ) ), 2 ), 0 ) WHEN @TaxMode = 3 AND MAX(MST.Rule_id) IS NOT NULL AND MAX(MET.Rule_id) IS NULL THEN ISNULL( ( SUM( ROUND( ISNULL(ServiceAmt, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraAmount, 0), 2 ) ) ) + ( SUM( ROUND( ISNULL(ServiceTaxAmt, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraTaxAmount, 0), 2 ) ) ) + ROUND( ( SUM( ROUND( ISNULL(ServiceAmt, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraAmount, 0), 2 ) ) ) + ( SUM( ROUND( ISNULL(MSTAmount, 0), 2 ) ) - SUM( ROUND( ISNULL(MSTExtraAmount, 0), 2 ) ) ), 2 ), 0 ) WHEN @TaxMode = 3 AND MAX(MST.Rule_id) IS NULL AND MAX(MET.Rule_id) IS NOT NULL THEN ISNULL( ROUND( ( SUM( ROUND( ISNULL(ServiceAmt, 0), 2 ) ) + SUM( ROUND( ISNULL(ServiceTaxAmt, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraAmount, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraTaxAmount, 0), 2 ) ) ) + ( SUM( ROUND( ISNULL(MSTAmount, 0), 2 ) ) - SUM( ROUND( ISNULL(MSTExtraAmount, 0), 2 ) ) ), 2 ), 0 ) WHEN @TaxMode = 3 AND MAX(MST.Rule_id) IS NULL AND MAX(MET.Rule_id) IS NULL THEN ISNULL( ROUND( ( SUM( ROUND( ISNULL(ServiceAmt, 0), 2 ) ) + SUM( ROUND( ISNULL(ServiceTaxAmt, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraAmount, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraTaxAmount, 0), 2 ) ) ) + ( SUM( ROUND( ISNULL(MSTAmount, 0), 2 ) ) - SUM( ROUND( ISNULL(MSTExtraAmount, 0), 2 ) ) ), 2 ), 0 ) ELSE 0 END ) + ( CASE WHEN @TaxMode = 1 THEN ISNULL( SUM( ROUND( ISNULL(ExpAmt, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraExpAmount, 0), 2 ) ), 0 ) WHEN @TaxMode = 2 THEN ISNULL( SUM( ROUND( ISNULL(ExpAmt, 0), 2 ) ) + SUM( ROUND( ISNULL(ExpTaxAmt, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraExpAmount, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraExpTaxAmount, 0), 2 ) ), 0 ) WHEN @TaxMode = 3 AND MAX(MST.Rule_id) IS NOT NULL AND MAX(MET.Rule_id) IS NOT NULL THEN ISNULL( ( SUM( ROUND( ISNULL(ExpAmt, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraExpAmount, 0), 2 ) ) ) + ( SUM( ROUND( ISNULL(ExpTaxAmt, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraExpTaxAmount, 0), 2 ) ) ) + ROUND( ( SUM( ROUND( ISNULL(ExpAmt, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraExpAmount, 0), 2 ) ) ) + ( SUM( ROUND( ISNULL(METAmount, 0), 2 ) ) - SUM( ROUND( ISNULL(METExtraAmount, 0), 2 ) ) ), 2 ), 0 ) WHEN @TaxMode = 3 AND MAX(MST.Rule_id) IS NOT NULL AND MAX(MET.Rule_id) IS NULL THEN ISNULL( ROUND( SUM( ROUND( ISNULL(ExpAmt, 0), 2 ) ) + SUM( ROUND( ISNULL(ExpTaxAmt, 0), 2 ) ) + SUM( ROUND( ISNULL(METAmount, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraExpAmount, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraExpTaxAmount, 0), 2 ) ) - SUM( ROUND( ISNULL(METExtraAmount, 0), 2 ) ), 2 ), 0 ) WHEN @TaxMode = 3 AND MAX(MST.Rule_id) IS NULL AND MAX(MET.Rule_id) IS NOT NULL THEN ISNULL( ( SUM( ROUND( ISNULL(ExpAmt, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraExpAmount, 0), 2 ) ) ) + ( SUM( ROUND( ISNULL(ExpTaxAmt, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraExpTaxAmount, 0), 2 ) ) ) + ROUND( ( SUM( ROUND( ISNULL(ExpAmt, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraExpAmount, 0), 2 ) ) ) + ( SUM( ROUND( ISNULL(METAmount, 0), 2 ) ) - SUM( ROUND( ISNULL(METExtraAmount, 0), 2 ) ) ), 2 ), 0 ) WHEN @TaxMode = 3 AND MAX(MST.Rule_id) IS NULL AND MAX(MET.Rule_id) IS NULL THEN ISNULL( ROUND( SUM( ROUND( ISNULL(ExpAmt, 0), 2 ) ) + SUM( ROUND( ISNULL(ExpTaxAmt, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraExpAmount, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraExpTaxAmount, 0), 2 ) ) + ( SUM( ROUND( ISNULL(METAmount, 0), 2 ) ) - SUM( ROUND( ISNULL(METExtraAmount, 0), 2 ) ) ), 2 ), 0 ) ELSE 0 END ) AS ContractBilled FROM InvoiceDetail INNER JOIN Project ProjectSub ON InvoiceDetail.Project_ID = ProjectSub.Project_ID INNER JOIN Invoice ON InvoiceDetail.Invoice_ID = Invoice.Invoice_ID LEFT JOIN AssignedRules MST ON MST.Entity_ID = ProjectSub.Project_ID AND MST.Rule_id = '348CBA4D-5519-4697-927D-AED38BF7C490' LEFT JOIN AssignedRules MET ON MET.Entity_ID = ProjectSub.Project_ID AND MET.Rule_id = 'DF447D55-E9A9-4841-B788-CEDDD65434D9' WHERE InvoiceDetail.Project_ID = Project.Project_ID AND ProjectSub.ProjectName = '70 Additional Services' AND Invoice.InvoiceType = 13 AND Invoice.IsDraft = 0 AND Invoice.InvoiceDate &lt;= @BillingTo ), 0 ) AS BTD70AddServ FROM Project " &amp; Parameters!pProjectControl.Value &amp; " " &amp; Parameters!pWhereParent.Value &amp; " " &amp; Parameters!pProjectGroup.Value &amp; " " &amp; Parameters!pProjectCF.Value &amp; " LEFT JOIN Project Parent ON ISNULL( Project.RootProject_ID, Project.Project_ID ) = Parent.Project_ID LEFT JOIN Client ON Project.Client_ID = Client.Client_ID " &amp; Parameters!pClientGroup.Value &amp; " " &amp; Parameters!pClientCF.Value &amp; " LEFT JOIN Employee ProjectManager ON ProjectManager.Employee_ID = Project.Employee_ID LEFT JOIN Employee ClientManager ON ClientManager.Employee_ID = Client.Employee_ID LEFT JOIN Employee Principal ON Principal.Employee_ID = Project.Principal_ID LEFT JOIN Employee Originator ON Originator.Employee_ID = Project.Originator_ID WHERE ISNULL(Project.ProjectType, 0) = 0 AND ( (@DueDatesMM = 'True' AND Project.DueDate IS NOT NULL) OR (@DueDatesMM = 'False' AND Project.DueDate IS NULL) OR (@DueDatesMM = 'Both') ) " &amp; REPLACE(Parameters!pWhereClause.Value," Project.ProjectStatus "," Parent.ProjectStatus" ) &amp; " UNION ALL SELECT DATEADD(day, 1, ChartCTE2.MonthEnd) AS MonthStart, ( CASE WHEN @PeriodsType = 'Month' THEN EOMONTH( DATEADD(day, 1, ChartCTE2.MonthEnd) ) WHEN @PeriodsType = 'Quarter' THEN EOMONTH( DATEADD( month, 2, DATEADD(day, 1, ChartCTE2.MonthEnd) ) ) ELSE EOMONTH( DATEADD( month, 11, DATEADD(day, 1, ChartCTE2.MonthEnd) ) ) END ) AS MonthEnd, CAST( 0 AS DECIMAL(32, 8) ) AS Amount, ChartCTE2.AmountType, ChartCTE2.PeriodType, ChartCTE2.PeriodCount, ChartCTE2.ChartStart, ChartCTE2.ChartEnd, ChartCTE2.BillingTo, ChartCTE2.ForecastStart, Project_ID, ProjectID, ProjectConAmt, ProjectName, DisplayProject, SortSequence, ProjectStartDate, DueDateYellow, DueDate, NumOfDaysLeft, ParentProject_ID, ParentProjectID, ParentProjectName, Client_ID, ClientID, ProjectManagerID, BilledToDate, BTD70AddServ FROM ChartCTE2 WHERE ( CASE WHEN @PeriodsType = 'Month' THEN EOMONTH( DATEADD(day, 1, ChartCTE2.MonthEnd) ) WHEN @PeriodsType = 'Quarter' THEN EOMONTH( DATEADD( month, 2, DATEADD(day, 1, ChartCTE2.MonthEnd) ) ) ELSE EOMONTH( DATEADD( month, 11, DATEADD(day, 1, ChartCTE2.MonthEnd) ) ) END ) &lt;= @ChartEnd ) SELECT *, CASE WHEN AmountType = 'Billed' THEN Amount ELSE ROUND( OverlapDays * CASE WHEN ProjectConAmt &lt;&gt; 0 AND NumOfDaysLeft &lt;&gt; 0 AND ProjectConAmt - BilledToDate &gt; 0 AND ProjectName &lt;&gt; '70 Additional Services' THEN(ProjectConAmt - BilledToDate) / NumOfDaysLeft ELSE 0 END, 2 ) END AS ChartAmount FROM ( SELECT ChartCTE.MonthStart, ChartCTE.MonthEnd, ISNULL( ( SELECT ( CASE WHEN @TaxMode = 1 THEN ISNULL( SUM( ROUND( ISNULL(ServiceAmt, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraAmount, 0), 2 ) ), 0 ) WHEN @TaxMode = 2 THEN ISNULL( SUM( ROUND( ISNULL(ServiceAmt, 0), 2 ) ) + SUM( ROUND( ISNULL(ServiceTaxAmt, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraAmount, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraTaxAmount, 0), 2 ) ), 0 ) WHEN @TaxMode = 3 AND MAX(MST.Rule_id) IS NOT NULL AND MAX(MET.Rule_id) IS NOT NULL THEN ISNULL( ( SUM( ROUND( ISNULL(ServiceAmt, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraAmount, 0), 2 ) ) ) + ( SUM( ROUND( ISNULL(ServiceTaxAmt, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraTaxAmount, 0), 2 ) ) ) + ROUND( ( SUM( ROUND( ISNULL(ServiceAmt, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraAmount, 0), 2 ) ) ) + ( SUM( ROUND( ISNULL(MSTAmount, 0), 2 ) ) - SUM( ROUND( ISNULL(MSTExtraAmount, 0), 2 ) ) ), 2 ), 0 ) WHEN @TaxMode = 3 AND MAX(MST.Rule_id) IS NOT NULL AND MAX(MET.Rule_id) IS NULL THEN ISNULL( ( SUM( ROUND( ISNULL(ServiceAmt, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraAmount, 0), 2 ) ) ) + ( SUM( ROUND( ISNULL(ServiceTaxAmt, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraTaxAmount, 0), 2 ) ) ) + ROUND( ( SUM( ROUND( ISNULL(ServiceAmt, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraAmount, 0), 2 ) ) ) + ( SUM( ROUND( ISNULL(MSTAmount, 0), 2 ) ) - SUM( ROUND( ISNULL(MSTExtraAmount, 0), 2 ) ) ), 2 ), 0 ) WHEN @TaxMode = 3 AND MAX(MST.Rule_id) IS NULL AND MAX(MET.Rule_id) IS NOT NULL THEN ISNULL( ROUND( ( SUM( ROUND( ISNULL(ServiceAmt, 0), 2 ) ) + SUM( ROUND( ISNULL(ServiceTaxAmt, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraAmount, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraTaxAmount, 0), 2 ) ) ) + ( SUM( ROUND( ISNULL(MSTAmount, 0), 2 ) ) - SUM( ROUND( ISNULL(MSTExtraAmount, 0), 2 ) ) ), 2 ), 0 ) WHEN @TaxMode = 3 AND MAX(MST.Rule_id) IS NULL AND MAX(MET.Rule_id) IS NULL THEN ISNULL( ROUND( ( SUM( ROUND( ISNULL(ServiceAmt, 0), 2 ) ) + SUM( ROUND( ISNULL(ServiceTaxAmt, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraAmount, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraTaxAmount, 0), 2 ) ) ) + ( SUM( ROUND( ISNULL(MSTAmount, 0), 2 ) ) - SUM( ROUND( ISNULL(MSTExtraAmount, 0), 2 ) ) ), 2 ), 0 ) ELSE 0 END ) + ( CASE WHEN @TaxMode = 1 THEN ISNULL( SUM( ROUND( ISNULL(ExpAmt, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraExpAmount, 0), 2 ) ), 0 ) WHEN @TaxMode = 2 THEN ISNULL( SUM( ROUND( ISNULL(ExpAmt, 0), 2 ) ) + SUM( ROUND( ISNULL(ExpTaxAmt, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraExpAmount, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraExpTaxAmount, 0), 2 ) ), 0 ) WHEN @TaxMode = 3 AND MAX(MST.Rule_id) IS NOT NULL AND MAX(MET.Rule_id) IS NOT NULL THEN ISNULL( ( SUM( ROUND( ISNULL(ExpAmt, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraExpAmount, 0), 2 ) ) ) + ( SUM( ROUND( ISNULL(ExpTaxAmt, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraExpTaxAmount, 0), 2 ) ) ) + ROUND( ( SUM( ROUND( ISNULL(ExpAmt, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraExpAmount, 0), 2 ) ) ) + ( SUM( ROUND( ISNULL(METAmount, 0), 2 ) ) - SUM( ROUND( ISNULL(METExtraAmount, 0), 2 ) ) ), 2 ), 0 ) WHEN @TaxMode = 3 AND MAX(MST.Rule_id) IS NOT NULL AND MAX(MET.Rule_id) IS NULL THEN ISNULL( ROUND( SUM( ROUND( ISNULL(ExpAmt, 0), 2 ) ) + SUM( ROUND( ISNULL(ExpTaxAmt, 0), 2 ) ) + SUM( ROUND( ISNULL(METAmount, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraExpAmount, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraExpTaxAmount, 0), 2 ) ) - SUM( ROUND( ISNULL(METExtraAmount, 0), 2 ) ), 2 ), 0 ) WHEN @TaxMode = 3 AND MAX(MST.Rule_id) IS NULL AND MAX(MET.Rule_id) IS NOT NULL THEN ISNULL( ( SUM( ROUND( ISNULL(ExpAmt, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraExpAmount, 0), 2 ) ) ) + ( SUM( ROUND( ISNULL(ExpTaxAmt, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraExpTaxAmount, 0), 2 ) ) ) + ROUND( ( SUM( ROUND( ISNULL(ExpAmt, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraExpAmount, 0), 2 ) ) ) + ( SUM( ROUND( ISNULL(METAmount, 0), 2 ) ) - SUM( ROUND( ISNULL(METExtraAmount, 0), 2 ) ) ), 2 ), 0 ) WHEN @TaxMode = 3 AND MAX(MST.Rule_id) IS NULL AND MAX(MET.Rule_id) IS NULL THEN ISNULL( ROUND( SUM( ROUND( ISNULL(ExpAmt, 0), 2 ) ) + SUM( ROUND( ISNULL(ExpTaxAmt, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraExpAmount, 0), 2 ) ) - SUM( ROUND( ISNULL(ExtraExpTaxAmount, 0), 2 ) ) + ( SUM( ROUND( ISNULL(METAmount, 0), 2 ) ) - SUM( ROUND( ISNULL(METExtraAmount, 0), 2 ) ) ), 2 ), 0 ) ELSE 0 END ) AS ContractBilled FROM InvoiceDetail INNER JOIN Project ProjectSub ON InvoiceDetail.Project_ID = ProjectSub.Project_ID INNER JOIN Invoice ON InvoiceDetail.Invoice_ID = Invoice.Invoice_ID LEFT JOIN AssignedRules MST ON MST.Entity_ID = ProjectSub.Project_ID AND MST.Rule_id = '348CBA4D-5519-4697-927D-AED38BF7C490' LEFT JOIN AssignedRules MET ON MET.Entity_ID = ProjectSub.Project_ID AND MET.Rule_id = 'DF447D55-E9A9-4841-B788-CEDDD65434D9' WHERE InvoiceDetail.Project_ID = ChartCTE.Project_ID AND ProjectSub.ProjectName &lt;&gt; '70 Additional Services' AND Invoice.InvoiceType = 13 AND Invoice.IsDraft = 0 AND Invoice.InvoiceDate &gt;= ChartCTE.MonthStart AND ( Invoice.InvoiceDate &lt;= CASE WHEN @BillingTo &gt; ChartCTE.MonthEnd THEN ChartCTE.MonthEnd ELSE @BillingTo END ) ), 0 ) AS Amount, ChartCTE.AmountType, ChartCTE.PeriodType, ChartCTE.PeriodCount, ChartCTE.ChartStart, ChartCTE.ChartEnd, ChartCTE.BillingTo, ChartCTE.ForecastStart, Project_ID, ProjectID, ProjectConAmt, ProjectName, DisplayProject, SortSequence, ProjectStartDate, DueDateYellow, DueDate, NumOfDaysLeft, ParentProject_ID, ParentProjectID, ParentProjectName, Client_ID, ClientID, ProjectManagerID, BilledToDate, BTD70AddServ, 0 AS OverlapDays FROM ChartCTE UNION ALL SELECT *, CASE WHEN ProjectStartDate IS NULL OR DueDate IS NULL THEN 0 WHEN ProjectStartDate &gt; MonthEnd THEN 0 WHEN DueDate &lt; MonthStart THEN 0 WHEN ProjectStartDate &gt;= MonthStart AND ProjectStartDate &lt;= MonthEnd AND DueDate &gt; MonthEnd THEN IIF( @ForecastStart &gt;= ProjectStartDate, ( DATEDIFF(day, @ForecastStart, MonthEnd) + 1 ), ( DATEDIFF(day, ProjectStartDate, MonthEnd) + 1 ) ) WHEN ProjectStartDate &gt;= MonthStart AND ProjectStartDate &lt;= MonthEnd AND DueDate &lt;= MonthEnd THEN IIF( @ForecastStart &gt;= ProjectStartDate, ( DATEDIFF(day, @ForecastStart, DueDate) + 1 ), ( DATEDIFF(day, ProjectStartDate, DueDate) + 1 ) ) WHEN DueDate &gt; MonthEnd THEN IIF( @ForecastStart &gt;= MonthStart, ( DATEDIFF(day, @ForecastStart, MonthEnd) + 1 ), ( DATEDIFF(day, MonthStart, MonthEnd) + 1 ) ) ELSE IIF( @ForecastStart &gt;= MonthStart, ( DATEDIFF(day, @ForecastStart, DueDate) + 1 ), ( DATEDIFF(day, MonthStart, DueDate) + 1 ) ) END AS OverlapDays FROM ChartCTE2 WHERE ( ChartCTE2.MonthStart &gt;= ChartCTE2.ForecastStart OR ChartCTE2.ForecastStart BETWEEN ChartCTE2.MonthStart AND ChartCTE2.MonthEnd ) ) RPT ORDER BY RPT.ParentProjectID, RPT.DueDateYellow, RPT.SortSequence, RPT.MonthStart "</CommandText>
+        <rd:UseGenericDesigner>true</rd:UseGenericDesigner>
+      </Query>
+      <Fields>
+        <Field Name="MonthStart">
+          <DataField>MonthStart</DataField>
+          <rd:TypeName>System.DateTime</rd:TypeName>
+        </Field>
+        <Field Name="MonthEnd">
+          <DataField>MonthEnd</DataField>
+          <rd:TypeName>System.DateTime</rd:TypeName>
+        </Field>
+        <Field Name="Amount">
+          <DataField>Amount</DataField>
+          <rd:TypeName>System.Decimal</rd:TypeName>
+        </Field>
+        <Field Name="AmountType">
+          <DataField>AmountType</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="PeriodType">
+          <DataField>PeriodType</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="PeriodCount">
+          <DataField>PeriodCount</DataField>
+          <rd:TypeName>System.Int32</rd:TypeName>
+        </Field>
+        <Field Name="ChartStart">
+          <DataField>ChartStart</DataField>
+          <rd:TypeName>System.DateTime</rd:TypeName>
+        </Field>
+        <Field Name="ChartEnd">
+          <DataField>ChartEnd</DataField>
+          <rd:TypeName>System.DateTime</rd:TypeName>
+        </Field>
+        <Field Name="BillingTo">
+          <DataField>BillingTo</DataField>
+          <rd:TypeName>System.DateTime</rd:TypeName>
+        </Field>
+        <Field Name="ForecastStart">
+          <DataField>ForecastStart</DataField>
+          <rd:TypeName>System.DateTime</rd:TypeName>
+        </Field>
+        <Field Name="Project_ID">
+          <DataField>Project_ID</DataField>
+          <rd:TypeName>System.Guid</rd:TypeName>
+        </Field>
+        <Field Name="ProjectID">
+          <DataField>ProjectID</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="ProjectConAmt">
+          <DataField>ProjectConAmt</DataField>
+          <rd:TypeName>System.Decimal</rd:TypeName>
+        </Field>
+        <Field Name="ProjectName">
+          <DataField>ProjectName</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="SortSequence">
+          <DataField>SortSequence</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="DisplayProject">
+          <DataField>DisplayProject</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="ProjectStartDate">
+          <DataField>ProjectStartDate</DataField>
+          <rd:TypeName>System.DateTime</rd:TypeName>
+        </Field>
+        <Field Name="DueDate">
+          <DataField>DueDate</DataField>
+          <rd:TypeName>System.DateTime</rd:TypeName>
+        </Field>
+        <Field Name="NumOfDaysLeft">
+          <DataField>NumOfDaysLeft</DataField>
+          <rd:TypeName>System.Int32</rd:TypeName>
+        </Field>
+        <Field Name="ParentProject_ID">
+          <DataField>ParentProject_ID</DataField>
+          <rd:TypeName>System.Guid</rd:TypeName>
+        </Field>
+        <Field Name="ParentProjectID">
+          <DataField>ParentProjectID</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="ParentProjectName">
+          <DataField>ParentProjectName</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="Client_ID">
+          <DataField>Client_ID</DataField>
+          <rd:TypeName>System.Guid</rd:TypeName>
+        </Field>
+        <Field Name="ClientID">
+          <DataField>ClientID</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="ProjectManagerID">
+          <DataField>ProjectManagerID</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="BilledToDate">
+          <DataField>BilledToDate</DataField>
+          <rd:TypeName>System.Decimal</rd:TypeName>
+        </Field>
+        <Field Name="OverlapDays">
+          <DataField>OverlapDays</DataField>
+          <rd:TypeName>System.Int32</rd:TypeName>
+        </Field>
+        <Field Name="ChartAmount">
+          <DataField>ChartAmount</DataField>
+          <rd:TypeName>System.Decimal</rd:TypeName>
+        </Field>
+        <Field Name="DueDateYellow">
+          <DataField>DueDateYellow</DataField>
+          <rd:UserDefined>true</rd:UserDefined>
+        </Field>
+        <Field Name="BTD70AddServ">
+          <DataField>BTD70AddServ</DataField>
+          <rd:UserDefined>true</rd:UserDefined>
+        </Field>
+      </Fields>
+    </DataSet>
+    <DataSet Name="BQE_DS_Filters">
+      <Query>
+        <DataSourceName>BQE_GlobalDataSource</DataSourceName>
+        <QueryParameters>
+          <QueryParameter Name="@pMemorizedReportID">
+            <Value>=Parameters!pMemorizedReportID.Value</Value>
+          </QueryParameter>
+          <QueryParameter Name="@pTimeOffset">
+            <Value>=Parameters!pTimeOffset.Value</Value>
+            <rd:UserDefined>true</rd:UserDefined>
+          </QueryParameter>
+        </QueryParameters>
+        <CommandType>StoredProcedure</CommandType>
+        <CommandText>BQE_DS_FiltersWithOffset</CommandText>
+      </Query>
+      <Fields>
+        <Field Name="Entity_ID">
+          <DataField>Entity_ID</DataField>
+          <rd:TypeName>System.Guid</rd:TypeName>
+        </Field>
+        <Field Name="ReportFilterName">
+          <DataField>ReportFilterName</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="StartValue">
+          <DataField>StartValue</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="EndValue">
+          <DataField>EndValue</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="Operator">
+          <DataField>Operator</DataField>
+          <rd:TypeName>System.Int16</rd:TypeName>
+        </Field>
+        <Field Name="StartValueDate">
+          <DataField>StartValueDate</DataField>
+          <rd:TypeName>System.DateTime</rd:TypeName>
+        </Field>
+        <Field Name="fCount">
+          <DataField>fCount</DataField>
+          <rd:TypeName>System.Int32</rd:TypeName>
+        </Field>
+        <Field Name="EndValueDate">
+          <DataField>EndValueDate</DataField>
+          <rd:TypeName>System.DateTime</rd:TypeName>
+        </Field>
+        <Field Name="RowNumber">
+          <DataField>RowNumber</DataField>
+          <rd:TypeName>System.Int64</rd:TypeName>
+        </Field>
+        <Field Name="Type">
+          <DataField>Type</DataField>
+          <rd:TypeName>System.Int16</rd:TypeName>
+        </Field>
+        <Field Name="ApiFilter_ID">
+          <DataField>ApiFilter_ID</DataField>
+          <rd:UserDefined>true</rd:UserDefined>
+        </Field>
+        <Field Name="ApiFilterDetail_ID">
+          <DataField>ApiFilterDetail_ID</DataField>
+          <rd:UserDefined>true</rd:UserDefined>
+        </Field>
+        <Field Name="CustomFilterName">
+          <DataField>CustomFilterName</DataField>
+          <rd:UserDefined>true</rd:UserDefined>
+        </Field>
+        <Field Name="CustomFilterValue">
+          <DataField>CustomFilterValue</DataField>
+          <rd:UserDefined>true</rd:UserDefined>
+        </Field>
+        <Field Name="Conjunction">
+          <DataField>Conjunction</DataField>
+          <rd:UserDefined>true</rd:UserDefined>
+        </Field>
+        <Field Name="SortOrder">
+          <DataField>SortOrder</DataField>
+          <rd:UserDefined>true</rd:UserDefined>
+        </Field>
+        <Field Name="ValueString">
+          <DataField>ValueString</DataField>
+          <rd:UserDefined>true</rd:UserDefined>
+        </Field>
+        <Field Name="DisplayMore">
+          <DataField>DisplayMore</DataField>
+          <rd:UserDefined>true</rd:UserDefined>
+        </Field>
+        <Field Name="FirstFilterDetailId">
+          <DataField>FirstFilterDetailId</DataField>
+          <rd:UserDefined>true</rd:UserDefined>
+        </Field>
+      </Fields>
+    </DataSet>
+  </DataSets>
+  <ReportSections>
+    <ReportSection>
+      <Body>
+        <ReportItems>
+          <Tablix Name="Tablix1">
+            <TablixCorner>
+              <TablixCornerRows>
+                <TablixCornerRow>
+                  <TablixCornerCell>
+                    <CellContents>
+                      <Textbox Name="Textbox23">
+                        <KeepTogether>true</KeepTogether>
+                        <Paragraphs>
+                          <Paragraph>
+                            <TextRuns>
+                              <TextRun>
+                                <Value>Chart Start: </Value>
+                                <Style>
+                                  <FontFamily>Century Gothic</FontFamily>
+                                  <FontSize>9pt</FontSize>
+                                  <FontWeight>Bold</FontWeight>
+                                </Style>
+                              </TextRun>
+                              <TextRun>
+                                <Value>=Fields!ChartStart.Value</Value>
+                                <Style>
+                                  <FontFamily>Century Gothic</FontFamily>
+                                  <FontSize>9pt</FontSize>
+                                  <FontWeight>Bold</FontWeight>
+                                  <Format>d</Format>
+                                  <Color>DarkViolet</Color>
+                                </Style>
+                              </TextRun>
+                              <TextRun>
+                                <Value> | </Value>
+                                <Style>
+                                  <FontFamily>Century Gothic</FontFamily>
+                                  <FontSize>9pt</FontSize>
+                                  <FontWeight>Bold</FontWeight>
+                                  <Color>Gray</Color>
+                                </Style>
+                              </TextRun>
+                              <TextRun>
+                                <Value>Billed To: </Value>
+                                <Style>
+                                  <FontFamily>Century Gothic</FontFamily>
+                                  <FontSize>9pt</FontSize>
+                                  <FontWeight>Bold</FontWeight>
+                                </Style>
+                              </TextRun>
+                              <TextRun>
+                                <Value>=Fields!BillingTo.Value</Value>
+                                <Style>
+                                  <FontFamily>Century Gothic</FontFamily>
+                                  <FontSize>9pt</FontSize>
+                                  <FontWeight>Bold</FontWeight>
+                                  <Format>d</Format>
+                                  <Color>DarkViolet</Color>
+                                </Style>
+                              </TextRun>
+                              <TextRun>
+                                <Value> | </Value>
+                                <Style>
+                                  <FontFamily>Century Gothic</FontFamily>
+                                  <FontSize>9pt</FontSize>
+                                  <FontWeight>Bold</FontWeight>
+                                  <Color>Gray</Color>
+                                </Style>
+                              </TextRun>
+                              <TextRun>
+                                <Value>Period Type: </Value>
+                                <Style>
+                                  <FontFamily>Century Gothic</FontFamily>
+                                  <FontSize>9pt</FontSize>
+                                  <FontWeight>Bold</FontWeight>
+                                </Style>
+                              </TextRun>
+                              <TextRun>
+                                <Value xml:space="preserve"> </Value>
+                                <Style>
+                                  <FontFamily>Century Gothic</FontFamily>
+                                  <FontSize>9pt</FontSize>
+                                  <FontWeight>Bold</FontWeight>
+                                  <Format>d</Format>
+                                </Style>
+                              </TextRun>
+                              <TextRun>
+                                <Value>=Fields!PeriodType.Value</Value>
+                                <Style>
+                                  <FontFamily>Century Gothic</FontFamily>
+                                  <FontSize>9pt</FontSize>
+                                  <FontWeight>Bold</FontWeight>
+                                  <Color>DarkViolet</Color>
+                                </Style>
+                              </TextRun>
+                              <TextRun>
+                                <Value> | </Value>
+                                <Style>
+                                  <FontFamily>Century Gothic</FontFamily>
+                                  <FontSize>9pt</FontSize>
+                                  <FontWeight>Bold</FontWeight>
+                                  <Color>Gray</Color>
+                                </Style>
+                              </TextRun>
+                              <TextRun>
+                                <Value># of Periods: </Value>
+                                <Style>
+                                  <FontFamily>Century Gothic</FontFamily>
+                                  <FontSize>9pt</FontSize>
+                                  <FontWeight>Bold</FontWeight>
+                                </Style>
+                              </TextRun>
+                              <TextRun>
+                                <Value>=Fields!PeriodCount.Value</Value>
+                                <Style>
+                                  <FontFamily>Century Gothic</FontFamily>
+                                  <FontSize>9pt</FontSize>
+                                  <FontWeight>Bold</FontWeight>
+                                  <Format>N0</Format>
+                                  <Color>DarkViolet</Color>
+                                </Style>
+                              </TextRun>
+                            </TextRuns>
+                            <Style />
+                          </Paragraph>
+                        </Paragraphs>
+                        <rd:DefaultName>Textbox21</rd:DefaultName>
+                        <Style>
+                          <Border>
+                            <Style>None</Style>
+                          </Border>
+                          <VerticalAlign>Middle</VerticalAlign>
+                          <PaddingLeft>2pt</PaddingLeft>
+                          <PaddingRight>2pt</PaddingRight>
+                        </Style>
+                      </Textbox>
+                      <ColSpan>4</ColSpan>
+                    </CellContents>
+                  </TablixCornerCell>
+                  <TablixCornerCell />
+                  <TablixCornerCell />
+                  <TablixCornerCell />
+                  <TablixCornerCell>
+                    <CellContents>
+                      <Textbox Name="Textbox7">
+                        <CanGrow>true</CanGrow>
+                        <KeepTogether>true</KeepTogether>
+                        <Paragraphs>
+                          <Paragraph>
+                            <TextRuns>
+                              <TextRun>
+                                <Value />
+                                <Style>
+                                  <FontFamily>Century Gothic</FontFamily>
+                                  <FontSize>9pt</FontSize>
+                                  <FontWeight>Bold</FontWeight>
+                                </Style>
+                              </TextRun>
+                            </TextRuns>
+                            <Style />
+                          </Paragraph>
+                        </Paragraphs>
+                        <rd:DefaultName>Textbox7</rd:DefaultName>
+                        <Style>
+                          <Border>
+                            <Style>None</Style>
+                          </Border>
+                          <VerticalAlign>Middle</VerticalAlign>
+                          <PaddingLeft>2pt</PaddingLeft>
+                          <PaddingRight>2pt</PaddingRight>
+                        </Style>
+                      </Textbox>
+                    </CellContents>
+                  </TablixCornerCell>
+                  <TablixCornerCell>
+                    <CellContents>
+                      <Textbox Name="Textbox5">
+                        <CanGrow>true</CanGrow>
+                        <KeepTogether>true</KeepTogether>
+                        <Paragraphs>
+                          <Paragraph>
+                            <TextRuns>
+                              <TextRun>
+                                <Value />
+                                <Style>
+                                  <FontFamily>Century Gothic</FontFamily>
+                                  <FontSize>9pt</FontSize>
+                                  <FontWeight>Bold</FontWeight>
+                                </Style>
+                              </TextRun>
+                            </TextRuns>
+                            <Style />
+                          </Paragraph>
+                        </Paragraphs>
+                        <rd:DefaultName>Textbox5</rd:DefaultName>
+                        <Style>
+                          <Border>
+                            <Style>None</Style>
+                          </Border>
+                          <VerticalAlign>Middle</VerticalAlign>
+                          <PaddingLeft>2pt</PaddingLeft>
+                          <PaddingRight>2pt</PaddingRight>
+                        </Style>
+                      </Textbox>
+                    </CellContents>
+                  </TablixCornerCell>
+                </TablixCornerRow>
+                <TablixCornerRow>
+                  <TablixCornerCell>
+                    <CellContents>
+                      <Textbox Name="Textbox4">
+                        <KeepTogether>true</KeepTogether>
+                        <Paragraphs>
+                          <Paragraph>
+                            <TextRuns>
+                              <TextRun>
+                                <Value>Project</Value>
+                                <Style>
+                                  <FontFamily>Century Gothic</FontFamily>
+                                  <FontSize>8pt</FontSize>
+                                  <FontWeight>Bold</FontWeight>
+                                </Style>
+                              </TextRun>
+                            </TextRuns>
+                            <Style />
+                          </Paragraph>
+                        </Paragraphs>
+                        <rd:DefaultName>Textbox4</rd:DefaultName>
+                        <Style>
+                          <Border>
+                            <Color>Gray</Color>
+                            <Style>Solid</Style>
+                          </Border>
+                          <BackgroundColor>#e6e6e6</BackgroundColor>
+                          <VerticalAlign>Middle</VerticalAlign>
+                          <PaddingLeft>2pt</PaddingLeft>
+                          <PaddingRight>2pt</PaddingRight>
+                        </Style>
+                      </Textbox>
+                    </CellContents>
+                  </TablixCornerCell>
+                  <TablixCornerCell>
+                    <CellContents>
+                      <Textbox Name="Textbox1">
+                        <CanGrow>true</CanGrow>
+                        <KeepTogether>true</KeepTogether>
+                        <Paragraphs>
+                          <Paragraph>
+                            <TextRuns>
+                              <TextRun>
+                                <Value>Client</Value>
+                                <Style>
+                                  <FontFamily>Century Gothic</FontFamily>
+                                  <FontSize>8pt</FontSize>
+                                  <FontWeight>Bold</FontWeight>
+                                </Style>
+                              </TextRun>
+                            </TextRuns>
+                            <Style>
+                              <TextAlign>Left</TextAlign>
+                            </Style>
+                          </Paragraph>
+                        </Paragraphs>
+                        <rd:DefaultName>Textbox1</rd:DefaultName>
+                        <Style>
+                          <Border>
+                            <Color>Gray</Color>
+                            <Style>Solid</Style>
+                          </Border>
+                          <BackgroundColor>#e6e6e6</BackgroundColor>
+                          <VerticalAlign>Middle</VerticalAlign>
+                          <PaddingLeft>2pt</PaddingLeft>
+                          <PaddingRight>2pt</PaddingRight>
+                        </Style>
+                      </Textbox>
+                    </CellContents>
+                  </TablixCornerCell>
+                  <TablixCornerCell>
+                    <CellContents>
+                      <Textbox Name="Textbox26">
+                        <KeepTogether>true</KeepTogether>
+                        <Paragraphs>
+                          <Paragraph>
+                            <TextRuns>
+                              <TextRun>
+                                <Value>Contract $</Value>
+                                <Style>
+                                  <FontFamily>Century Gothic</FontFamily>
+                                  <FontSize>8pt</FontSize>
+                                  <FontWeight>Bold</FontWeight>
+                                </Style>
+                              </TextRun>
+                            </TextRuns>
+                            <Style>
+                              <TextAlign>Right</TextAlign>
+                            </Style>
+                          </Paragraph>
+                        </Paragraphs>
+                        <rd:DefaultName>Textbox26</rd:DefaultName>
+                        <Style>
+                          <Border>
+                            <Color>Gray</Color>
+                            <Style>Solid</Style>
+                          </Border>
+                          <BackgroundColor>#e6e6e6</BackgroundColor>
+                          <VerticalAlign>Middle</VerticalAlign>
+                          <PaddingLeft>2pt</PaddingLeft>
+                          <PaddingRight>2pt</PaddingRight>
+                        </Style>
+                      </Textbox>
+                    </CellContents>
+                  </TablixCornerCell>
+                  <TablixCornerCell>
+                    <CellContents>
+                      <Textbox Name="Textbox95">
+                        <KeepTogether>true</KeepTogether>
+                        <Paragraphs>
+                          <Paragraph>
+                            <TextRuns>
+                              <TextRun>
+                                <Value>Billed T.D./To</Value>
+                                <Style>
+                                  <FontFamily>Century Gothic</FontFamily>
+                                  <FontSize>8pt</FontSize>
+                                  <FontWeight>Bold</FontWeight>
+                                </Style>
+                              </TextRun>
+                            </TextRuns>
+                            <Style>
+                              <TextAlign>Right</TextAlign>
+                            </Style>
+                          </Paragraph>
+                        </Paragraphs>
+                        <rd:DefaultName>Textbox95</rd:DefaultName>
+                        <Style>
+                          <Border>
+                            <Color>Gray</Color>
+                            <Style>Solid</Style>
+                          </Border>
+                          <BackgroundColor>#e6e6e6</BackgroundColor>
+                          <VerticalAlign>Middle</VerticalAlign>
+                          <PaddingLeft>2pt</PaddingLeft>
+                          <PaddingRight>2pt</PaddingRight>
+                        </Style>
+                      </Textbox>
+                    </CellContents>
+                  </TablixCornerCell>
+                  <TablixCornerCell>
+                    <CellContents>
+                      <Textbox Name="Textbox24">
+                        <CanGrow>true</CanGrow>
+                        <KeepTogether>true</KeepTogether>
+                        <Paragraphs>
+                          <Paragraph>
+                            <TextRuns>
+                              <TextRun>
+                                <Value>Remaining to be Billed</Value>
+                                <Style>
+                                  <FontFamily>Century Gothic</FontFamily>
+                                  <FontSize>8pt</FontSize>
+                                  <FontWeight>Bold</FontWeight>
+                                </Style>
+                              </TextRun>
+                            </TextRuns>
+                            <Style>
+                              <TextAlign>Right</TextAlign>
+                            </Style>
+                          </Paragraph>
+                        </Paragraphs>
+                        <rd:DefaultName>Textbox24</rd:DefaultName>
+                        <Style>
+                          <Border>
+                            <Color>Gray</Color>
+                            <Style>Solid</Style>
+                          </Border>
+                          <BackgroundColor>#e6e6e6</BackgroundColor>
+                          <VerticalAlign>Middle</VerticalAlign>
+                          <PaddingLeft>2pt</PaddingLeft>
+                          <PaddingRight>2pt</PaddingRight>
+                        </Style>
+                      </Textbox>
+                    </CellContents>
+                  </TablixCornerCell>
+                  <TablixCornerCell>
+                    <CellContents>
+                      <Textbox Name="Textbox14">
+                        <CanGrow>true</CanGrow>
+                        <KeepTogether>true</KeepTogether>
+                        <Paragraphs>
+                          <Paragraph>
+                            <TextRuns>
+                              <TextRun>
+                                <Value>70 ADD BTD</Value>
+                                <Style>
+                                  <FontFamily>Century Gothic</FontFamily>
+                                  <FontSize>8pt</FontSize>
+                                  <FontWeight>Bold</FontWeight>
+                                </Style>
+                              </TextRun>
+                            </TextRuns>
+                            <Style>
+                              <TextAlign>Right</TextAlign>
+                            </Style>
+                          </Paragraph>
+                        </Paragraphs>
+                        <rd:DefaultName>Textbox10</rd:DefaultName>
+                        <Style>
+                          <Border>
+                            <Color>Gray</Color>
+                            <Style>Solid</Style>
+                          </Border>
+                          <BackgroundColor>#e6e6e6</BackgroundColor>
+                          <VerticalAlign>Middle</VerticalAlign>
+                          <PaddingLeft>2pt</PaddingLeft>
+                          <PaddingRight>2pt</PaddingRight>
+                        </Style>
+                      </Textbox>
+                    </CellContents>
+                  </TablixCornerCell>
+                </TablixCornerRow>
+              </TablixCornerRows>
+            </TablixCorner>
+            <TablixBody>
+              <TablixColumns>
+                <TablixColumn>
+                  <Width>1in</Width>
+                </TablixColumn>
+                <TablixColumn>
+                  <Width>1in</Width>
+                </TablixColumn>
+              </TablixColumns>
+              <TablixRows>
+                <TablixRow>
+                  <Height>0.18in</Height>
+                  <TablixCells>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="ChartAmount">
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Sum(Fields!ChartAmount.Value)</Value>
+                                  <Style>
+                                    <FontFamily>Century Gothic</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <Format>C2</Format>
+                                    <Color>=IIF(Me.Value=0, "Silver", "Black")</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Right</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>ChartAmount</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                              <Width>0.5pt</Width>
+                            </Border>
+                            <BackgroundColor>Yellow</BackgroundColor>
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Textbox84">
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Sum(Fields!ChartAmount.Value)</Value>
+                                  <Style>
+                                    <FontFamily>Century Gothic</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <Format>C2</Format>
+                                    <Color>=IIF(Me.Value=0, "Silver", "Black")</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Right</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>Textbox84</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                              <Width>0.5pt</Width>
+                            </Border>
+                            <BackgroundColor>Yellow</BackgroundColor>
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                  </TablixCells>
+                </TablixRow>
+                <TablixRow>
+                  <Height>0.18in</Height>
+                  <TablixCells>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="ChartAmount1">
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Sum(Fields!ChartAmount.Value)</Value>
+                                  <Style>
+                                    <FontFamily>Century Gothic</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <Format>C2</Format>
+                                    <Color>=IIF(Me.Value=0, "Silver", "Black")</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Right</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>ChartAmount1</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                              <Width>0.5pt</Width>
+                            </Border>
+                            <BackgroundColor>=IIF(
+    Fields!DueDateYellow.Value = "Y",
+    "Red",
+    IIF(
+        RunningValue(Fields!ParentProjectID.Value, CountDistinct, Nothing) Mod 2,
+        "NO COLOR",
+        "#f2f2f2"
+    )
+)</BackgroundColor>
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="ChartAmount2">
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Sum(Fields!ChartAmount.Value)</Value>
+                                  <Style>
+                                    <FontFamily>Century Gothic</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <Format>C2</Format>
+                                    <Color>=IIF(Me.Value=0, "Silver", "Black")</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Right</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>ChartAmount2</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                              <Width>0.5pt</Width>
+                            </Border>
+                            <BackgroundColor>=IIF(
+    Fields!DueDateYellow.Value = "Y",
+    "Red",
+    IIF(
+        RunningValue(Fields!ParentProjectID.Value, CountDistinct, Nothing) Mod 2,
+        "NO COLOR",
+        "#f2f2f2"
+    )
+)</BackgroundColor>
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                  </TablixCells>
+                </TablixRow>
+                <TablixRow>
+                  <Height>0.18in</Height>
+                  <TablixCells>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="ChartAmount3">
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Sum(Fields!ChartAmount.Value)</Value>
+                                  <Style>
+                                    <FontFamily>Century Gothic</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                    <Format>C2</Format>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Right</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>ChartAmount3</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <BackgroundColor>#e6e6e6</BackgroundColor>
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="ChartAmount4">
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Sum(Fields!ChartAmount.Value)</Value>
+                                  <Style>
+                                    <FontFamily>Century Gothic</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                    <Format>C2</Format>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Right</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>ChartAmount4</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <BackgroundColor>#e6e6e6</BackgroundColor>
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                  </TablixCells>
+                </TablixRow>
+              </TablixRows>
+            </TablixBody>
+            <TablixColumnHierarchy>
+              <TablixMembers>
+                <TablixMember>
+                  <Group Name="ColumnGroup">
+                    <GroupExpressions>
+                      <GroupExpression>=Fields!MonthStart.Value</GroupExpression>
+                    </GroupExpressions>
+                  </Group>
+                  <SortExpressions>
+                    <SortExpression>
+                      <Value>=Fields!MonthStart.Value</Value>
+                    </SortExpression>
+                  </SortExpressions>
+                  <TablixHeader>
+                    <Size>0.22in</Size>
+                    <CellContents>
+                      <Textbox Name="Textbox2">
+                        <KeepTogether>true</KeepTogether>
+                        <Paragraphs>
+                          <Paragraph>
+                            <TextRuns>
+                              <TextRun>
+                                <Value>=IIF(Fields!PeriodType.Value = "Month" OR Fields!PeriodType.Value = "Quarter" ,Fields!MonthStart.Value, FORMAT(Fields!MonthEnd.Value,"yyyy")
+)</Value>
+                                <Style>
+                                  <FontFamily>Century Gothic</FontFamily>
+                                  <FontSize>8pt</FontSize>
+                                  <FontWeight>Bold</FontWeight>
+                                  <Format>MMM yy</Format>
+                                </Style>
+                              </TextRun>
+                              <TextRun>
+                                <Value>=IIF(Fields!PeriodType.Value = "Quarter", " - " + FORMAT(Fields!MonthEnd.Value,"MMM yy"),NOTHING)</Value>
+                                <Style>
+                                  <FontFamily>Century Gothic</FontFamily>
+                                  <FontSize>8pt</FontSize>
+                                  <FontWeight>Bold</FontWeight>
+                                  <Format>MMM yyyy</Format>
+                                </Style>
+                              </TextRun>
+                            </TextRuns>
+                            <Style>
+                              <TextAlign>Center</TextAlign>
+                            </Style>
+                          </Paragraph>
+                        </Paragraphs>
+                        <rd:DefaultName>Textbox2</rd:DefaultName>
+                        <Style>
+                          <Border>
+                            <Color>Gray</Color>
+                            <Style>Solid</Style>
+                          </Border>
+                          <BackgroundColor>WhiteSmoke</BackgroundColor>
+                          <VerticalAlign>Middle</VerticalAlign>
+                          <PaddingLeft>2pt</PaddingLeft>
+                          <PaddingRight>2pt</PaddingRight>
+                        </Style>
+                      </Textbox>
+                    </CellContents>
+                  </TablixHeader>
+                  <TablixMembers>
+                    <TablixMember>
+                      <Group Name="AmountType">
+                        <GroupExpressions>
+                          <GroupExpression>=Fields!AmountType.Value</GroupExpression>
+                        </GroupExpressions>
+                      </Group>
+                      <SortExpressions>
+                        <SortExpression>
+                          <Value>=Fields!AmountType.Value</Value>
+                        </SortExpression>
+                      </SortExpressions>
+                      <TablixHeader>
+                        <Size>0.2in</Size>
+                        <CellContents>
+                          <Textbox Name="AmountType">
+                            <KeepTogether>true</KeepTogether>
+                            <Paragraphs>
+                              <Paragraph>
+                                <TextRuns>
+                                  <TextRun>
+                                    <Value>=Fields!AmountType.Value</Value>
+                                    <Style>
+                                      <FontFamily>Century Gothic</FontFamily>
+                                      <FontSize>8pt</FontSize>
+                                      <FontWeight>Bold</FontWeight>
+                                    </Style>
+                                  </TextRun>
+                                </TextRuns>
+                                <Style>
+                                  <TextAlign>Right</TextAlign>
+                                </Style>
+                              </Paragraph>
+                            </Paragraphs>
+                            <rd:DefaultName>AmountType</rd:DefaultName>
+                            <Style>
+                              <Border>
+                                <Color>Gray</Color>
+                                <Style>Solid</Style>
+                              </Border>
+                              <BackgroundColor>=IIF(Fields!AmountType.Value = "Billed", "#e1ffc9", "#FFD3AC")</BackgroundColor>
+                              <VerticalAlign>Middle</VerticalAlign>
+                              <PaddingLeft>2pt</PaddingLeft>
+                              <PaddingRight>2pt</PaddingRight>
+                            </Style>
+                          </Textbox>
+                        </CellContents>
+                      </TablixHeader>
+                    </TablixMember>
+                  </TablixMembers>
+                </TablixMember>
+                <TablixMember>
+                  <TablixHeader>
+                    <Size>0.22in</Size>
+                    <CellContents>
+                      <Textbox Name="Textbox81">
+                        <KeepTogether>true</KeepTogether>
+                        <Paragraphs>
+                          <Paragraph>
+                            <TextRuns>
+                              <TextRun>
+                                <Value>Total</Value>
+                                <Style>
+                                  <FontFamily>Century Gothic</FontFamily>
+                                  <FontSize>8pt</FontSize>
+                                  <FontWeight>Bold</FontWeight>
+                                </Style>
+                              </TextRun>
+                            </TextRuns>
+                            <Style>
+                              <TextAlign>Right</TextAlign>
+                            </Style>
+                          </Paragraph>
+                        </Paragraphs>
+                        <rd:DefaultName>Textbox81</rd:DefaultName>
+                        <Style>
+                          <Border>
+                            <Color>Gray</Color>
+                            <Style>Solid</Style>
+                          </Border>
+                          <BackgroundColor>WhiteSmoke</BackgroundColor>
+                          <VerticalAlign>Middle</VerticalAlign>
+                          <PaddingLeft>2pt</PaddingLeft>
+                          <PaddingRight>2pt</PaddingRight>
+                        </Style>
+                      </Textbox>
+                    </CellContents>
+                  </TablixHeader>
+                  <TablixMembers>
+                    <TablixMember>
+                      <TablixHeader>
+                        <Size>0.2in</Size>
+                        <CellContents>
+                          <Textbox Name="Textbox82">
+                            <KeepTogether>true</KeepTogether>
+                            <Paragraphs>
+                              <Paragraph>
+                                <TextRuns>
+                                  <TextRun>
+                                    <Value>Amount</Value>
+                                    <Style>
+                                      <FontFamily>Century Gothic</FontFamily>
+                                      <FontSize>8pt</FontSize>
+                                      <FontWeight>Bold</FontWeight>
+                                    </Style>
+                                  </TextRun>
+                                </TextRuns>
+                                <Style>
+                                  <TextAlign>Right</TextAlign>
+                                </Style>
+                              </Paragraph>
+                            </Paragraphs>
+                            <rd:DefaultName>Textbox82</rd:DefaultName>
+                            <Style>
+                              <Border>
+                                <Color>Gray</Color>
+                                <Style>Solid</Style>
+                              </Border>
+                              <BackgroundColor>#e6e6e6</BackgroundColor>
+                              <VerticalAlign>Middle</VerticalAlign>
+                              <PaddingLeft>2pt</PaddingLeft>
+                              <PaddingRight>2pt</PaddingRight>
+                            </Style>
+                          </Textbox>
+                        </CellContents>
+                      </TablixHeader>
+                    </TablixMember>
+                  </TablixMembers>
+                </TablixMember>
+              </TablixMembers>
+            </TablixColumnHierarchy>
+            <TablixRowHierarchy>
+              <TablixMembers>
+                <TablixMember>
+                  <Group Name="DueDateYellow">
+                    <GroupExpressions>
+                      <GroupExpression>=IIF(Parameters!DueDatesMM.Value="Both",Fields!DueDateYellow.Value,1=1)</GroupExpression>
+                    </GroupExpressions>
+                  </Group>
+                  <SortExpressions>
+                    <SortExpression>
+                      <Value>=Fields!DueDateYellow.Value</Value>
+                    </SortExpression>
+                  </SortExpressions>
+                  <TablixMembers>
+                    <TablixMember>
+                      <Group Name="ParentProjectID">
+                        <GroupExpressions>
+                          <GroupExpression>=Fields!ParentProjectID.Value</GroupExpression>
+                        </GroupExpressions>
+                      </Group>
+                      <SortExpressions>
+                        <SortExpression>
+                          <Value>=Fields!ParentProjectID.Value</Value>
+                        </SortExpression>
+                      </SortExpressions>
+                      <TablixMembers>
+                        <TablixMember>
+                          <Group Name="ProjectID">
+                            <GroupExpressions>
+                              <GroupExpression>=Fields!ProjectID.Value</GroupExpression>
+                            </GroupExpressions>
+                          </Group>
+                          <SortExpressions>
+                            <SortExpression>
+                              <Value>=Fields!ProjectID.Value</Value>
+                            </SortExpression>
+                          </SortExpressions>
+                          <TablixMembers>
+                            <TablixMember>
+                              <TablixHeader>
+                                <Size>3.5in</Size>
+                                <CellContents>
+                                  <Textbox Name="DisplayProject">
+                                    <KeepTogether>true</KeepTogether>
+                                    <Paragraphs>
+                                      <Paragraph>
+                                        <TextRuns>
+                                          <TextRun>
+                                            <Value>=Fields!DisplayProject.Value</Value>
+                                            <Style>
+                                              <FontFamily>Century Gothic</FontFamily>
+                                              <FontSize>8pt</FontSize>
+                                            </Style>
+                                          </TextRun>
+                                        </TextRuns>
+                                        <Style />
+                                      </Paragraph>
+                                    </Paragraphs>
+                                    <rd:DefaultName>DisplayProject</rd:DefaultName>
+                                    <Style>
+                                      <Border>
+                                        <Color>LightGrey</Color>
+                                        <Style>Solid</Style>
+                                        <Width>0.5pt</Width>
+                                      </Border>
+                                      <BackgroundColor>Yellow</BackgroundColor>
+                                      <PaddingLeft>2pt</PaddingLeft>
+                                      <PaddingRight>2pt</PaddingRight>
+                                    </Style>
+                                  </Textbox>
+                                </CellContents>
+                              </TablixHeader>
+                              <TablixMembers>
+                                <TablixMember>
+                                  <TablixHeader>
+                                    <Size>1.75in</Size>
+                                    <CellContents>
+                                      <Textbox Name="Textbox3">
+                                        <CanGrow>true</CanGrow>
+                                        <KeepTogether>true</KeepTogether>
+                                        <Paragraphs>
+                                          <Paragraph>
+                                            <TextRuns>
+                                              <TextRun>
+                                                <Value />
+                                                <Style>
+                                                  <FontFamily>Century Gothic</FontFamily>
+                                                  <FontSize>8pt</FontSize>
+                                                  <Color>=IIF(Me.Value=0, "Silver", "Black")</Color>
+                                                </Style>
+                                              </TextRun>
+                                            </TextRuns>
+                                            <Style>
+                                              <TextAlign>Right</TextAlign>
+                                            </Style>
+                                          </Paragraph>
+                                        </Paragraphs>
+                                        <rd:DefaultName>Textbox3</rd:DefaultName>
+                                        <Style>
+                                          <Border>
+                                            <Color>LightGrey</Color>
+                                            <Style>Solid</Style>
+                                            <Width>0.5pt</Width>
+                                          </Border>
+                                          <BackgroundColor>Yellow</BackgroundColor>
+                                          <PaddingLeft>2pt</PaddingLeft>
+                                          <PaddingRight>2pt</PaddingRight>
+                                        </Style>
+                                      </Textbox>
+                                    </CellContents>
+                                  </TablixHeader>
+                                  <TablixMembers>
+                                    <TablixMember>
+                                      <TablixHeader>
+                                        <Size>1in</Size>
+                                        <CellContents>
+                                          <Textbox Name="ProjectConAmt">
+                                            <KeepTogether>true</KeepTogether>
+                                            <Paragraphs>
+                                              <Paragraph>
+                                                <TextRuns>
+                                                  <TextRun>
+                                                    <Value>=Max(Fields!ProjectConAmt.Value)</Value>
+                                                    <Style>
+                                                      <FontFamily>Century Gothic</FontFamily>
+                                                      <FontSize>8pt</FontSize>
+                                                      <Format>C2</Format>
+                                                      <Color>=IIF(Me.Value=0, "Silver", "Black")</Color>
+                                                    </Style>
+                                                  </TextRun>
+                                                </TextRuns>
+                                                <Style>
+                                                  <TextAlign>Right</TextAlign>
+                                                </Style>
+                                              </Paragraph>
+                                            </Paragraphs>
+                                            <rd:DefaultName>ProjectConAmt</rd:DefaultName>
+                                            <Style>
+                                              <Border>
+                                                <Color>LightGrey</Color>
+                                                <Style>Solid</Style>
+                                                <Width>0.5pt</Width>
+                                              </Border>
+                                              <BackgroundColor>Yellow</BackgroundColor>
+                                              <PaddingLeft>2pt</PaddingLeft>
+                                              <PaddingRight>2pt</PaddingRight>
+                                            </Style>
+                                          </Textbox>
+                                        </CellContents>
+                                      </TablixHeader>
+                                      <TablixMembers>
+                                        <TablixMember>
+                                          <TablixHeader>
+                                            <Size>1in</Size>
+                                            <CellContents>
+                                              <Textbox Name="BilledToDate">
+                                                <KeepTogether>true</KeepTogether>
+                                                <Paragraphs>
+                                                  <Paragraph>
+                                                    <TextRuns>
+                                                      <TextRun>
+                                                        <Value>=Max(Fields!BilledToDate.Value)</Value>
+                                                        <Style>
+                                                          <FontFamily>Century Gothic</FontFamily>
+                                                          <FontSize>8pt</FontSize>
+                                                          <Format>C2</Format>
+                                                          <Color>=IIF(Me.Value=0, "Silver", "Black")</Color>
+                                                        </Style>
+                                                      </TextRun>
+                                                    </TextRuns>
+                                                    <Style>
+                                                      <TextAlign>Right</TextAlign>
+                                                    </Style>
+                                                  </Paragraph>
+                                                </Paragraphs>
+                                                <rd:DefaultName>BilledToDate</rd:DefaultName>
+                                                <Style>
+                                                  <Border>
+                                                    <Color>LightGrey</Color>
+                                                    <Style>Solid</Style>
+                                                    <Width>0.5pt</Width>
+                                                  </Border>
+                                                  <BackgroundColor>Yellow</BackgroundColor>
+                                                  <PaddingLeft>2pt</PaddingLeft>
+                                                  <PaddingRight>2pt</PaddingRight>
+                                                </Style>
+                                              </Textbox>
+                                            </CellContents>
+                                          </TablixHeader>
+                                          <TablixMembers>
+                                            <TablixMember>
+                                              <TablixHeader>
+                                                <Size>1in</Size>
+                                                <CellContents>
+                                                  <Textbox Name="Textbox25">
+                                                    <CanGrow>true</CanGrow>
+                                                    <KeepTogether>true</KeepTogether>
+                                                    <Paragraphs>
+                                                      <Paragraph>
+                                                        <TextRuns>
+                                                          <TextRun>
+                                                            <Value />
+                                                            <Style>
+                                                              <FontFamily>Century Gothic</FontFamily>
+                                                              <FontSize>8pt</FontSize>
+                                                              <Color>=IIF(Me.Value=0, "Silver", "Black")</Color>
+                                                            </Style>
+                                                          </TextRun>
+                                                        </TextRuns>
+                                                        <Style>
+                                                          <TextAlign>Right</TextAlign>
+                                                        </Style>
+                                                      </Paragraph>
+                                                    </Paragraphs>
+                                                    <rd:DefaultName>Textbox25</rd:DefaultName>
+                                                    <Style>
+                                                      <Border>
+                                                        <Color>LightGrey</Color>
+                                                        <Style>Solid</Style>
+                                                        <Width>0.5pt</Width>
+                                                      </Border>
+                                                      <BackgroundColor>Yellow</BackgroundColor>
+                                                      <PaddingLeft>2pt</PaddingLeft>
+                                                      <PaddingRight>2pt</PaddingRight>
+                                                    </Style>
+                                                  </Textbox>
+                                                </CellContents>
+                                              </TablixHeader>
+                                              <TablixMembers>
+                                                <TablixMember>
+                                                  <TablixHeader>
+                                                    <Size>1in</Size>
+                                                    <CellContents>
+                                                      <Textbox Name="BilledToDate2">
+                                                        <KeepTogether>true</KeepTogether>
+                                                        <Paragraphs>
+                                                          <Paragraph>
+                                                            <TextRuns>
+                                                              <TextRun>
+                                                                <Value>=Max(Fields!BTD70AddServ.Value)</Value>
+                                                                <Style>
+                                                                  <FontFamily>Century Gothic</FontFamily>
+                                                                  <FontSize>8pt</FontSize>
+                                                                  <Format>C2</Format>
+                                                                  <Color>=IIF(Me.Value=0, "Silver", "Black")</Color>
+                                                                </Style>
+                                                              </TextRun>
+                                                            </TextRuns>
+                                                            <Style>
+                                                              <TextAlign>Right</TextAlign>
+                                                            </Style>
+                                                          </Paragraph>
+                                                        </Paragraphs>
+                                                        <rd:DefaultName>BilledToDate</rd:DefaultName>
+                                                        <Style>
+                                                          <Border>
+                                                            <Color>LightGrey</Color>
+                                                            <Style>Solid</Style>
+                                                            <Width>0.5pt</Width>
+                                                          </Border>
+                                                          <BackgroundColor>Yellow</BackgroundColor>
+                                                          <PaddingLeft>2pt</PaddingLeft>
+                                                          <PaddingRight>2pt</PaddingRight>
+                                                        </Style>
+                                                      </Textbox>
+                                                    </CellContents>
+                                                  </TablixHeader>
+                                                </TablixMember>
+                                              </TablixMembers>
+                                            </TablixMember>
+                                          </TablixMembers>
+                                        </TablixMember>
+                                      </TablixMembers>
+                                    </TablixMember>
+                                  </TablixMembers>
+                                </TablixMember>
+                              </TablixMembers>
+                            </TablixMember>
+                          </TablixMembers>
+                          <Visibility>
+                            <Hidden>true</Hidden>
+                          </Visibility>
+                        </TablixMember>
+                        <TablixMember>
+                          <TablixHeader>
+                            <Size>3.5in</Size>
+                            <CellContents>
+                              <Textbox Name="DisplayProject1">
+                                <KeepTogether>true</KeepTogether>
+                                <Paragraphs>
+                                  <Paragraph>
+                                    <TextRuns>
+                                      <TextRun>
+                                        <Value>=Fields!ParentProjectID.Value</Value>
+                                        <Style>
+                                          <FontFamily>Century Gothic</FontFamily>
+                                          <FontSize>8pt</FontSize>
+                                          <FontWeight>Bold</FontWeight>
+                                        </Style>
+                                      </TextRun>
+                                      <TextRun>
+                                        <Value xml:space="preserve"> </Value>
+                                        <Style>
+                                          <FontFamily>Century Gothic</FontFamily>
+                                          <FontSize>8pt</FontSize>
+                                          <FontWeight>Bold</FontWeight>
+                                        </Style>
+                                      </TextRun>
+                                      <TextRun>
+                                        <Value>|</Value>
+                                        <Style>
+                                          <FontFamily>Century Gothic</FontFamily>
+                                          <FontSize>8pt</FontSize>
+                                          <FontWeight>Bold</FontWeight>
+                                          <Color>Gray</Color>
+                                        </Style>
+                                      </TextRun>
+                                      <TextRun>
+                                        <Value xml:space="preserve"> </Value>
+                                        <Style>
+                                          <FontFamily>Century Gothic</FontFamily>
+                                          <FontSize>8pt</FontSize>
+                                          <FontWeight>Bold</FontWeight>
+                                        </Style>
+                                      </TextRun>
+                                      <TextRun>
+                                        <Value>=Fields!ParentProjectName.Value</Value>
+                                        <Style>
+                                          <FontFamily>Century Gothic</FontFamily>
+                                          <FontSize>8pt</FontSize>
+                                          <FontWeight>Normal</FontWeight>
+                                        </Style>
+                                      </TextRun>
+                                      <TextRun>
+                                        <Value xml:space="preserve"> </Value>
+                                        <Style>
+                                          <FontFamily>Century Gothic</FontFamily>
+                                          <FontSize>8pt</FontSize>
+                                          <FontWeight>Normal</FontWeight>
+                                        </Style>
+                                      </TextRun>
+                                    </TextRuns>
+                                    <Style>
+                                      <TextAlign>Left</TextAlign>
+                                    </Style>
+                                  </Paragraph>
+                                </Paragraphs>
+                                <rd:DefaultName>DisplayProject1</rd:DefaultName>
+                                <Style>
+                                  <Border>
+                                    <Color>LightGrey</Color>
+                                    <Style>Solid</Style>
+                                    <Width>0.5pt</Width>
+                                  </Border>
+                                  <BackgroundColor>=IIF(
+    Fields!DueDateYellow.Value = "Y",
+    "Red",
+    IIF(
+        RunningValue(Fields!ParentProjectID.Value, CountDistinct, Nothing) Mod 2,
+        "NO COLOR",
+        "#f2f2f2"
+    )
+)</BackgroundColor>
+                                  <PaddingLeft>2pt</PaddingLeft>
+                                  <PaddingRight>2pt</PaddingRight>
+                                </Style>
+                              </Textbox>
+                            </CellContents>
+                          </TablixHeader>
+                          <TablixMembers>
+                            <TablixMember>
+                              <TablixHeader>
+                                <Size>1.75in</Size>
+                                <CellContents>
+                                  <Textbox Name="DisplayProject2">
+                                    <KeepTogether>true</KeepTogether>
+                                    <Paragraphs>
+                                      <Paragraph>
+                                        <TextRuns>
+                                          <TextRun>
+                                            <Value>=Fields!ClientID.Value</Value>
+                                            <Style>
+                                              <FontFamily>Century Gothic</FontFamily>
+                                              <FontSize>8pt</FontSize>
+                                              <FontWeight>Normal</FontWeight>
+                                            </Style>
+                                          </TextRun>
+                                          <TextRun>
+                                            <Value xml:space="preserve"> </Value>
+                                            <Style>
+                                              <FontFamily>Century Gothic</FontFamily>
+                                              <FontSize>8pt</FontSize>
+                                              <FontWeight>Normal</FontWeight>
+                                            </Style>
+                                          </TextRun>
+                                        </TextRuns>
+                                        <Style>
+                                          <TextAlign>Left</TextAlign>
+                                        </Style>
+                                      </Paragraph>
+                                    </Paragraphs>
+                                    <rd:DefaultName>DisplayProject1</rd:DefaultName>
+                                    <Style>
+                                      <Border>
+                                        <Color>LightGrey</Color>
+                                        <Style>Solid</Style>
+                                        <Width>0.5pt</Width>
+                                      </Border>
+                                      <BackgroundColor>=IIF(
+    Fields!DueDateYellow.Value = "Y",
+    "Red",
+    IIF(
+        RunningValue(Fields!ParentProjectID.Value, CountDistinct, Nothing) Mod 2,
+        "NO COLOR",
+        "#f2f2f2"
+    )
+)</BackgroundColor>
+                                      <PaddingLeft>2pt</PaddingLeft>
+                                      <PaddingRight>2pt</PaddingRight>
+                                    </Style>
+                                  </Textbox>
+                                </CellContents>
+                              </TablixHeader>
+                              <TablixMembers>
+                                <TablixMember>
+                                  <TablixHeader>
+                                    <Size>1in</Size>
+                                    <CellContents>
+                                      <Textbox Name="ProjectConAmt1">
+                                        <KeepTogether>true</KeepTogether>
+                                        <Paragraphs>
+                                          <Paragraph>
+                                            <TextRuns>
+                                              <TextRun>
+                                                <Value>=Sum(Max(Fields!ProjectConAmt.Value,"ProjectID"))</Value>
+                                                <Style>
+                                                  <FontFamily>Century Gothic</FontFamily>
+                                                  <FontSize>8pt</FontSize>
+                                                  <Format>C2</Format>
+                                                  <Color>=IIF(Me.Value=0, "Silver", "Black")</Color>
+                                                </Style>
+                                              </TextRun>
+                                            </TextRuns>
+                                            <Style>
+                                              <TextAlign>Right</TextAlign>
+                                            </Style>
+                                          </Paragraph>
+                                        </Paragraphs>
+                                        <rd:DefaultName>ProjectConAmt1</rd:DefaultName>
+                                        <Style>
+                                          <Border>
+                                            <Color>LightGrey</Color>
+                                            <Style>Solid</Style>
+                                            <Width>0.5pt</Width>
+                                          </Border>
+                                          <BackgroundColor>=IIF(
+    Fields!DueDateYellow.Value = "Y",
+    "Red",
+    IIF(
+        RunningValue(Fields!ParentProjectID.Value, CountDistinct, Nothing) Mod 2,
+        "NO COLOR",
+        "#f2f2f2"
+    )
+)</BackgroundColor>
+                                          <PaddingLeft>2pt</PaddingLeft>
+                                          <PaddingRight>2pt</PaddingRight>
+                                        </Style>
+                                      </Textbox>
+                                    </CellContents>
+                                  </TablixHeader>
+                                  <TablixMembers>
+                                    <TablixMember>
+                                      <TablixHeader>
+                                        <Size>1in</Size>
+                                        <CellContents>
+                                          <Textbox Name="Textbox98">
+                                            <KeepTogether>true</KeepTogether>
+                                            <Paragraphs>
+                                              <Paragraph>
+                                                <TextRuns>
+                                                  <TextRun>
+                                                    <Value>=SUM(MAX(Fields!BilledToDate.Value,"ProjectID"))</Value>
+                                                    <Style>
+                                                      <FontFamily>Century Gothic</FontFamily>
+                                                      <FontSize>8pt</FontSize>
+                                                      <Format>C2</Format>
+                                                      <Color>=IIF(Me.Value=0, "Silver", "Black")</Color>
+                                                    </Style>
+                                                  </TextRun>
+                                                </TextRuns>
+                                                <Style>
+                                                  <TextAlign>Right</TextAlign>
+                                                </Style>
+                                              </Paragraph>
+                                            </Paragraphs>
+                                            <rd:DefaultName>Textbox98</rd:DefaultName>
+                                            <Style>
+                                              <Border>
+                                                <Color>LightGrey</Color>
+                                                <Style>Solid</Style>
+                                                <Width>0.5pt</Width>
+                                              </Border>
+                                              <BackgroundColor>=IIF(
+    Fields!DueDateYellow.Value = "Y",
+    "Red",
+    IIF(
+        RunningValue(Fields!ParentProjectID.Value, CountDistinct, Nothing) Mod 2,
+        "NO COLOR",
+        "#f2f2f2"
+    )
+)</BackgroundColor>
+                                              <PaddingLeft>2pt</PaddingLeft>
+                                              <PaddingRight>2pt</PaddingRight>
+                                            </Style>
+                                          </Textbox>
+                                        </CellContents>
+                                      </TablixHeader>
+                                      <TablixMembers>
+                                        <TablixMember>
+                                          <TablixHeader>
+                                            <Size>1in</Size>
+                                            <CellContents>
+                                              <Textbox Name="ProjectConAmt5">
+                                                <KeepTogether>true</KeepTogether>
+                                                <Paragraphs>
+                                                  <Paragraph>
+                                                    <TextRuns>
+                                                      <TextRun>
+                                                        <Value>=Sum(Max(Fields!ProjectConAmt.Value, "ProjectID")) - (SUM(MAX(Fields!BilledToDate.Value,"ProjectID"))
+
+
+
+
+)</Value>
+                                                        <Style>
+                                                          <FontFamily>Century Gothic</FontFamily>
+                                                          <FontSize>8pt</FontSize>
+                                                          <Format>C2</Format>
+                                                          <Color>=IIF(Me.Value=0, "Silver", "Black")</Color>
+                                                        </Style>
+                                                      </TextRun>
+                                                    </TextRuns>
+                                                    <Style>
+                                                      <TextAlign>Right</TextAlign>
+                                                    </Style>
+                                                  </Paragraph>
+                                                </Paragraphs>
+                                                <rd:DefaultName>ProjectConAmt1</rd:DefaultName>
+                                                <Style>
+                                                  <Border>
+                                                    <Color>LightGrey</Color>
+                                                    <Style>Solid</Style>
+                                                    <Width>0.5pt</Width>
+                                                  </Border>
+                                                  <BackgroundColor>=IIF(
+    Fields!DueDateYellow.Value = "Y",
+    "Red",
+    IIF(
+        RunningValue(Fields!ParentProjectID.Value, CountDistinct, Nothing) Mod 2,
+        "NO COLOR",
+        "#f2f2f2"
+    )
+)</BackgroundColor>
+                                                  <PaddingLeft>2pt</PaddingLeft>
+                                                  <PaddingRight>2pt</PaddingRight>
+                                                </Style>
+                                              </Textbox>
+                                            </CellContents>
+                                          </TablixHeader>
+                                          <TablixMembers>
+                                            <TablixMember>
+                                              <TablixHeader>
+                                                <Size>1in</Size>
+                                                <CellContents>
+                                                  <Textbox Name="Textbox99">
+                                                    <KeepTogether>true</KeepTogether>
+                                                    <Paragraphs>
+                                                      <Paragraph>
+                                                        <TextRuns>
+                                                          <TextRun>
+                                                            <Value>=Sum(Max(Fields!BTD70AddServ.Value, "ProjectID"))</Value>
+                                                            <Style>
+                                                              <FontFamily>Century Gothic</FontFamily>
+                                                              <FontSize>8pt</FontSize>
+                                                              <Format>C2</Format>
+                                                              <Color>=IIF(Me.Value=0, "Silver", "Black")</Color>
+                                                            </Style>
+                                                          </TextRun>
+                                                        </TextRuns>
+                                                        <Style>
+                                                          <TextAlign>Right</TextAlign>
+                                                        </Style>
+                                                      </Paragraph>
+                                                    </Paragraphs>
+                                                    <rd:DefaultName>Textbox98</rd:DefaultName>
+                                                    <Style>
+                                                      <Border>
+                                                        <Color>LightGrey</Color>
+                                                        <Style>Solid</Style>
+                                                        <Width>0.5pt</Width>
+                                                      </Border>
+                                                      <BackgroundColor>=IIF(
+    Fields!DueDateYellow.Value = "Y",
+    "Red",
+    IIF(
+        RunningValue(Fields!ParentProjectID.Value, CountDistinct, Nothing) Mod 2,
+        "NO COLOR",
+        "#f2f2f2"
+    )
+)</BackgroundColor>
+                                                      <PaddingLeft>2pt</PaddingLeft>
+                                                      <PaddingRight>2pt</PaddingRight>
+                                                    </Style>
+                                                  </Textbox>
+                                                </CellContents>
+                                              </TablixHeader>
+                                            </TablixMember>
+                                          </TablixMembers>
+                                        </TablixMember>
+                                      </TablixMembers>
+                                    </TablixMember>
+                                  </TablixMembers>
+                                </TablixMember>
+                              </TablixMembers>
+                            </TablixMember>
+                          </TablixMembers>
+                        </TablixMember>
+                      </TablixMembers>
+                    </TablixMember>
+                  </TablixMembers>
+                </TablixMember>
+                <TablixMember>
+                  <TablixHeader>
+                    <Size>3.5in</Size>
+                    <CellContents>
+                      <Textbox Name="Textbox9">
+                        <CanGrow>true</CanGrow>
+                        <KeepTogether>true</KeepTogether>
+                        <Paragraphs>
+                          <Paragraph>
+                            <TextRuns>
+                              <TextRun>
+                                <Value>Grand-Totals</Value>
+                                <Style>
+                                  <FontFamily>Century Gothic</FontFamily>
+                                  <FontSize>8pt</FontSize>
+                                  <FontWeight>Bold</FontWeight>
+                                </Style>
+                              </TextRun>
+                            </TextRuns>
+                            <Style />
+                          </Paragraph>
+                        </Paragraphs>
+                        <rd:DefaultName>Textbox9</rd:DefaultName>
+                        <Style>
+                          <Border>
+                            <Color>LightGrey</Color>
+                            <Style>Solid</Style>
+                          </Border>
+                          <BackgroundColor>#e6e6e6</BackgroundColor>
+                          <PaddingLeft>2pt</PaddingLeft>
+                          <PaddingRight>2pt</PaddingRight>
+                        </Style>
+                      </Textbox>
+                    </CellContents>
+                  </TablixHeader>
+                  <TablixMembers>
+                    <TablixMember>
+                      <TablixHeader>
+                        <Size>1.75in</Size>
+                        <CellContents>
+                          <Textbox Name="Textbox6">
+                            <CanGrow>true</CanGrow>
+                            <KeepTogether>true</KeepTogether>
+                            <Paragraphs>
+                              <Paragraph>
+                                <TextRuns>
+                                  <TextRun>
+                                    <Value />
+                                    <Style>
+                                      <FontFamily>Century Gothic</FontFamily>
+                                      <FontSize>8pt</FontSize>
+                                      <FontWeight>Bold</FontWeight>
+                                    </Style>
+                                  </TextRun>
+                                </TextRuns>
+                                <Style>
+                                  <TextAlign>Right</TextAlign>
+                                </Style>
+                              </Paragraph>
+                            </Paragraphs>
+                            <rd:DefaultName>Textbox6</rd:DefaultName>
+                            <Style>
+                              <Border>
+                                <Color>LightGrey</Color>
+                                <Style>Solid</Style>
+                              </Border>
+                              <BackgroundColor>#e6e6e6</BackgroundColor>
+                              <PaddingLeft>2pt</PaddingLeft>
+                              <PaddingRight>2pt</PaddingRight>
+                            </Style>
+                          </Textbox>
+                        </CellContents>
+                      </TablixHeader>
+                      <TablixMembers>
+                        <TablixMember>
+                          <TablixHeader>
+                            <Size>1in</Size>
+                            <CellContents>
+                              <Textbox Name="ProjectConAmt2">
+                                <KeepTogether>true</KeepTogether>
+                                <Paragraphs>
+                                  <Paragraph>
+                                    <TextRuns>
+                                      <TextRun>
+                                        <Value>=Sum(Max(Fields!ProjectConAmt.Value,"ProjectID"))</Value>
+                                        <Style>
+                                          <FontFamily>Century Gothic</FontFamily>
+                                          <FontSize>8pt</FontSize>
+                                          <FontWeight>Bold</FontWeight>
+                                          <Format>C2</Format>
+                                        </Style>
+                                      </TextRun>
+                                    </TextRuns>
+                                    <Style>
+                                      <TextAlign>Right</TextAlign>
+                                    </Style>
+                                  </Paragraph>
+                                </Paragraphs>
+                                <rd:DefaultName>ProjectConAmt2</rd:DefaultName>
+                                <Style>
+                                  <Border>
+                                    <Color>LightGrey</Color>
+                                    <Style>Solid</Style>
+                                  </Border>
+                                  <BackgroundColor>#e6e6e6</BackgroundColor>
+                                  <PaddingLeft>2pt</PaddingLeft>
+                                  <PaddingRight>2pt</PaddingRight>
+                                </Style>
+                              </Textbox>
+                            </CellContents>
+                          </TablixHeader>
+                          <TablixMembers>
+                            <TablixMember>
+                              <TablixHeader>
+                                <Size>1in</Size>
+                                <CellContents>
+                                  <Textbox Name="ProjectConAmt3">
+                                    <KeepTogether>true</KeepTogether>
+                                    <Paragraphs>
+                                      <Paragraph>
+                                        <TextRuns>
+                                          <TextRun>
+                                            <Value>=SUM(MAX(Fields!BilledToDate.Value,"ProjectID"))</Value>
+                                            <Style>
+                                              <FontFamily>Century Gothic</FontFamily>
+                                              <FontSize>8pt</FontSize>
+                                              <FontWeight>Bold</FontWeight>
+                                              <Format>C2</Format>
+                                            </Style>
+                                          </TextRun>
+                                        </TextRuns>
+                                        <Style>
+                                          <TextAlign>Right</TextAlign>
+                                        </Style>
+                                      </Paragraph>
+                                    </Paragraphs>
+                                    <rd:DefaultName>ProjectConAmt2</rd:DefaultName>
+                                    <Style>
+                                      <Border>
+                                        <Color>LightGrey</Color>
+                                        <Style>Solid</Style>
+                                      </Border>
+                                      <BackgroundColor>#e6e6e6</BackgroundColor>
+                                      <PaddingLeft>2pt</PaddingLeft>
+                                      <PaddingRight>2pt</PaddingRight>
+                                    </Style>
+                                  </Textbox>
+                                </CellContents>
+                              </TablixHeader>
+                              <TablixMembers>
+                                <TablixMember>
+                                  <TablixHeader>
+                                    <Size>1in</Size>
+                                    <CellContents>
+                                      <Textbox Name="ProjectConAmt6">
+                                        <KeepTogether>true</KeepTogether>
+                                        <Paragraphs>
+                                          <Paragraph>
+                                            <TextRuns>
+                                              <TextRun>
+                                                <Value>=Sum(Max(Fields!ProjectConAmt.Value, "ProjectID")) - (SUM(MAX(Fields!BilledToDate.Value,"ProjectID"))
+
+)</Value>
+                                                <Style>
+                                                  <FontFamily>Century Gothic</FontFamily>
+                                                  <FontSize>8pt</FontSize>
+                                                  <FontWeight>Bold</FontWeight>
+                                                  <Format>C2</Format>
+                                                </Style>
+                                              </TextRun>
+                                            </TextRuns>
+                                            <Style>
+                                              <TextAlign>Right</TextAlign>
+                                            </Style>
+                                          </Paragraph>
+                                        </Paragraphs>
+                                        <rd:DefaultName>ProjectConAmt2</rd:DefaultName>
+                                        <Style>
+                                          <Border>
+                                            <Color>LightGrey</Color>
+                                            <Style>Solid</Style>
+                                          </Border>
+                                          <BackgroundColor>#e6e6e6</BackgroundColor>
+                                          <PaddingLeft>2pt</PaddingLeft>
+                                          <PaddingRight>2pt</PaddingRight>
+                                        </Style>
+                                      </Textbox>
+                                    </CellContents>
+                                  </TablixHeader>
+                                  <TablixMembers>
+                                    <TablixMember>
+                                      <TablixHeader>
+                                        <Size>1in</Size>
+                                        <CellContents>
+                                          <Textbox Name="ProjectConAmt4">
+                                            <KeepTogether>true</KeepTogether>
+                                            <Paragraphs>
+                                              <Paragraph>
+                                                <TextRuns>
+                                                  <TextRun>
+                                                    <Value>=Sum(Max(Fields!BTD70AddServ.Value, "ProjectID"))</Value>
+                                                    <Style>
+                                                      <FontFamily>Century Gothic</FontFamily>
+                                                      <FontSize>8pt</FontSize>
+                                                      <FontWeight>Bold</FontWeight>
+                                                      <Format>C2</Format>
+                                                    </Style>
+                                                  </TextRun>
+                                                </TextRuns>
+                                                <Style>
+                                                  <TextAlign>Right</TextAlign>
+                                                </Style>
+                                              </Paragraph>
+                                            </Paragraphs>
+                                            <rd:DefaultName>ProjectConAmt2</rd:DefaultName>
+                                            <Style>
+                                              <Border>
+                                                <Color>LightGrey</Color>
+                                                <Style>Solid</Style>
+                                              </Border>
+                                              <BackgroundColor>#e6e6e6</BackgroundColor>
+                                              <PaddingLeft>2pt</PaddingLeft>
+                                              <PaddingRight>2pt</PaddingRight>
+                                            </Style>
+                                          </Textbox>
+                                        </CellContents>
+                                      </TablixHeader>
+                                    </TablixMember>
+                                  </TablixMembers>
+                                </TablixMember>
+                              </TablixMembers>
+                            </TablixMember>
+                          </TablixMembers>
+                        </TablixMember>
+                      </TablixMembers>
+                    </TablixMember>
+                  </TablixMembers>
+                </TablixMember>
+              </TablixMembers>
+            </TablixRowHierarchy>
+            <RepeatColumnHeaders>true</RepeatColumnHeaders>
+            <RepeatRowHeaders>true</RepeatRowHeaders>
+            <FixedColumnHeaders>true</FixedColumnHeaders>
+            <FixedRowHeaders>true</FixedRowHeaders>
+            <DataSetName>BQE_DS_ProjectContractAnalysis</DataSetName>
+            <Height>0.96in</Height>
+            <Width>11.25in</Width>
+            <Style>
+              <Border>
+                <Style>None</Style>
+              </Border>
+            </Style>
+          </Tablix>
+        </ReportItems>
+        <Height>0.96in</Height>
+        <Style>
+          <Border>
+            <Style>None</Style>
+          </Border>
+        </Style>
+      </Body>
+      <Width>11.25in</Width>
+      <Page>
+        <PageHeader>
+          <Height>0.01042in</Height>
+          <PrintOnFirstPage>true</PrintOnFirstPage>
+          <PrintOnLastPage>true</PrintOnLastPage>
+          <Style>
+            <Border>
+              <Style>None</Style>
+            </Border>
+          </Style>
+        </PageHeader>
+        <PageWidth>17in</PageWidth>
+        <InteractiveHeight>8.5in</InteractiveHeight>
+        <InteractiveWidth>14in</InteractiveWidth>
+        <LeftMargin>0.2in</LeftMargin>
+        <RightMargin>0.2in</RightMargin>
+        <TopMargin>0.1in</TopMargin>
+        <BottomMargin>0.1in</BottomMargin>
+        <Style>
+          <BackgroundColor>White</BackgroundColor>
+        </Style>
+      </Page>
+    </ReportSection>
+  </ReportSections>
+  <ReportParameters>
+    <ReportParameter Name="pConnectionString">
+      <DataType>String</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>=""</Value>
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>pConnectionString</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pReportName">
+      <DataType>String</DataType>
+      <DefaultValue>
+        <Values>
+          <Value>="Contract Analysis"</Value>
+        </Values>
+      </DefaultValue>
+      <Prompt>pReportName</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pWhereClause">
+      <DataType>String</DataType>
+      <DefaultValue>
+        <Values>
+          <Value>=" AND 1=1"</Value>
+        </Values>
+      </DefaultValue>
+      <Prompt>pWhereClause</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pRegionalCulture">
+      <DataType>String</DataType>
+      <DefaultValue>
+        <Values>
+          <Value>="en-US"</Value>
+        </Values>
+      </DefaultValue>
+      <Prompt>pRegionalCulture</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pCompanyCulture">
+      <DataType>String</DataType>
+      <DefaultValue>
+        <Values>
+          <Value>="en-US"</Value>
+        </Values>
+      </DefaultValue>
+      <Prompt>pCompanyCulture</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pProjectControl">
+      <DataType>String</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>=""</Value>
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>pProjectControl</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pActivityControl">
+      <DataType>String</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>=""</Value>
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>pActivityControl</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pExpenseControl">
+      <DataType>String</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>=""</Value>
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>pExpenseControl</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pMemorizedReportID">
+      <DataType>String</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>=""</Value>
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>pMemorizedReportID</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pCompanyName">
+      <DataType>String</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>="Sample Company"</Value>
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>pCompanyName</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pHideTECostRate">
+      <DataType>Boolean</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>=False</Value>
+        </Values>
+      </DefaultValue>
+      <Prompt>pHideTECostRate</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pLoginUser">
+      <DataType>String</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>=""</Value>
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>pLoginUser</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pHideELCostRate">
+      <DataType>Boolean</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>=False</Value>
+        </Values>
+      </DefaultValue>
+      <Prompt>pHideELCostRate</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="DateFrom">
+      <DataType>DateTime</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>=CDate("01/01/2015")</Value>
+        </Values>
+      </DefaultValue>
+      <Prompt>DateFrom</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="DateTo">
+      <DataType>DateTime</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>=Today</Value>
+        </Values>
+      </DefaultValue>
+      <Prompt>DateTo</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pShowDetail">
+      <DataType>String</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>=FALSE</Value>
+        </Values>
+      </DefaultValue>
+      <Prompt>pShowDetail</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pWhereParent">
+      <DataType>String</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>=""</Value>
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>pWhereParent</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pClientGroup">
+      <DataType>String</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>=""</Value>
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>pClientGroup</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pProjectGroup">
+      <DataType>String</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>=""</Value>
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>pProjectGroup</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pHidePhases">
+      <DataType>Boolean</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>=True</Value>
+        </Values>
+      </DefaultValue>
+      <Prompt>pHidePhases</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pGroupBy">
+      <DataType>String</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>="Client"</Value>
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>pGroupBy</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pTimeOffset">
+      <DataType>Float</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>-420</Value>
+        </Values>
+      </DefaultValue>
+      <Prompt>pTimeOffset</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pProjectCF">
+      <DataType>String</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>=""</Value>
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>pProjectCF</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pClientCF">
+      <DataType>String</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>=""</Value>
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>pClientCF</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pEmployeeCF">
+      <DataType>String</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>=""</Value>
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>pEmployeeCF</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pVendorCF">
+      <DataType>String</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>=""</Value>
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>pVendorCF</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pMemorizedReportName">
+      <DataType>String</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>=""</Value>
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>pMemorizedReportName</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pHideCopyright">
+      <DataType>Boolean</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>=False</Value>
+        </Values>
+      </DefaultValue>
+      <Prompt>pHideCopyright</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="peSign">
+      <DataType>Boolean</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>=false</Value>
+        </Values>
+      </DefaultValue>
+      <Prompt>peSign</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pViewProjects">
+      <DataType>String</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>=""</Value>
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>pViewProjects</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="pActualGroupBy">
+      <DataType>String</DataType>
+      <Nullable>true</Nullable>
+      <DefaultValue>
+        <Values>
+          <Value>="Client"</Value>
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>pActualGroupBy</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="ChartStartMM">
+      <DataType>DateTime</DataType>
+      <DefaultValue>
+        <Values>
+          <Value>=DateSerial( year(today()) , 1, 1)</Value>
+        </Values>
+      </DefaultValue>
+      <Prompt>Chart Start Date</Prompt>
+    </ReportParameter>
+    <ReportParameter Name="BilledToMM">
+      <DataType>DateTime</DataType>
+      <DefaultValue>
+        <Values>
+          <Value>=dateadd("m",0,dateserial(year(Today),month(Today),0))</Value>
+        </Values>
+      </DefaultValue>
+      <Prompt>Billing As Of</Prompt>
+    </ReportParameter>
+    <ReportParameter Name="PeriodTypeMM">
+      <DataType>String</DataType>
+      <DefaultValue>
+        <Values>
+          <Value>Quarter</Value>
+        </Values>
+      </DefaultValue>
+      <Prompt>Period Type</Prompt>
+      <ValidValues>
+        <ParameterValues>
+          <ParameterValue>
+            <Value>Month</Value>
+            <Label>Month</Label>
+          </ParameterValue>
+          <ParameterValue>
+            <Value>Quarter</Value>
+            <Label>Quarter</Label>
+          </ParameterValue>
+          <ParameterValue>
+            <Value>Year</Value>
+            <Label>Year</Label>
+          </ParameterValue>
+        </ParameterValues>
+      </ValidValues>
+    </ReportParameter>
+    <ReportParameter Name="PeriodCountMM">
+      <DataType>Integer</DataType>
+      <DefaultValue>
+        <Values>
+          <Value>8</Value>
+        </Values>
+      </DefaultValue>
+      <Prompt># of Periods</Prompt>
+    </ReportParameter>
+    <ReportParameter Name="DueDatesMM">
+      <DataType>String</DataType>
+      <DefaultValue>
+        <Values>
+          <Value>True</Value>
+        </Values>
+      </DefaultValue>
+      <Prompt>Due Dates</Prompt>
+      <ValidValues>
+        <ParameterValues>
+          <ParameterValue>
+            <Value>True</Value>
+            <Label>True</Label>
+          </ParameterValue>
+          <ParameterValue>
+            <Value>False</Value>
+            <Label>False</Label>
+          </ParameterValue>
+          <ParameterValue>
+            <Value>Both</Value>
+            <Label>Both</Label>
+          </ParameterValue>
+        </ParameterValues>
+      </ValidValues>
+    </ReportParameter>
+  </ReportParameters>
+  <ReportParametersLayout>
+    <GridLayoutDefinition>
+      <NumberOfColumns>8</NumberOfColumns>
+      <NumberOfRows>5</NumberOfRows>
+      <CellDefinitions>
+        <CellDefinition>
+          <ColumnIndex>0</ColumnIndex>
+          <RowIndex>0</RowIndex>
+          <ParameterName>pConnectionString</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>1</ColumnIndex>
+          <RowIndex>0</RowIndex>
+          <ParameterName>pReportName</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>2</ColumnIndex>
+          <RowIndex>0</RowIndex>
+          <ParameterName>pWhereClause</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>3</ColumnIndex>
+          <RowIndex>0</RowIndex>
+          <ParameterName>pRegionalCulture</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>4</ColumnIndex>
+          <RowIndex>0</RowIndex>
+          <ParameterName>pCompanyCulture</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>5</ColumnIndex>
+          <RowIndex>0</RowIndex>
+          <ParameterName>pProjectControl</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>6</ColumnIndex>
+          <RowIndex>0</RowIndex>
+          <ParameterName>pActivityControl</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>7</ColumnIndex>
+          <RowIndex>0</RowIndex>
+          <ParameterName>pExpenseControl</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>0</ColumnIndex>
+          <RowIndex>1</RowIndex>
+          <ParameterName>pMemorizedReportID</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>1</ColumnIndex>
+          <RowIndex>1</RowIndex>
+          <ParameterName>pCompanyName</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>2</ColumnIndex>
+          <RowIndex>1</RowIndex>
+          <ParameterName>pHideTECostRate</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>3</ColumnIndex>
+          <RowIndex>1</RowIndex>
+          <ParameterName>pLoginUser</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>4</ColumnIndex>
+          <RowIndex>1</RowIndex>
+          <ParameterName>pHideELCostRate</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>5</ColumnIndex>
+          <RowIndex>1</RowIndex>
+          <ParameterName>DateFrom</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>6</ColumnIndex>
+          <RowIndex>1</RowIndex>
+          <ParameterName>DateTo</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>7</ColumnIndex>
+          <RowIndex>1</RowIndex>
+          <ParameterName>pShowDetail</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>0</ColumnIndex>
+          <RowIndex>2</RowIndex>
+          <ParameterName>pWhereParent</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>1</ColumnIndex>
+          <RowIndex>2</RowIndex>
+          <ParameterName>pClientGroup</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>2</ColumnIndex>
+          <RowIndex>2</RowIndex>
+          <ParameterName>pProjectGroup</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>3</ColumnIndex>
+          <RowIndex>2</RowIndex>
+          <ParameterName>pHidePhases</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>4</ColumnIndex>
+          <RowIndex>2</RowIndex>
+          <ParameterName>pGroupBy</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>5</ColumnIndex>
+          <RowIndex>2</RowIndex>
+          <ParameterName>pTimeOffset</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>6</ColumnIndex>
+          <RowIndex>2</RowIndex>
+          <ParameterName>pProjectCF</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>7</ColumnIndex>
+          <RowIndex>2</RowIndex>
+          <ParameterName>pClientCF</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>0</ColumnIndex>
+          <RowIndex>3</RowIndex>
+          <ParameterName>pEmployeeCF</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>1</ColumnIndex>
+          <RowIndex>3</RowIndex>
+          <ParameterName>pVendorCF</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>2</ColumnIndex>
+          <RowIndex>3</RowIndex>
+          <ParameterName>pMemorizedReportName</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>3</ColumnIndex>
+          <RowIndex>3</RowIndex>
+          <ParameterName>pHideCopyright</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>4</ColumnIndex>
+          <RowIndex>3</RowIndex>
+          <ParameterName>peSign</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>5</ColumnIndex>
+          <RowIndex>3</RowIndex>
+          <ParameterName>pViewProjects</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>6</ColumnIndex>
+          <RowIndex>3</RowIndex>
+          <ParameterName>pActualGroupBy</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>7</ColumnIndex>
+          <RowIndex>3</RowIndex>
+          <ParameterName>ChartStartMM</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>0</ColumnIndex>
+          <RowIndex>4</RowIndex>
+          <ParameterName>BilledToMM</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>1</ColumnIndex>
+          <RowIndex>4</RowIndex>
+          <ParameterName>PeriodTypeMM</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>2</ColumnIndex>
+          <RowIndex>4</RowIndex>
+          <ParameterName>PeriodCountMM</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>3</ColumnIndex>
+          <RowIndex>4</RowIndex>
+          <ParameterName>DueDatesMM</ParameterName>
+        </CellDefinition>
+      </CellDefinitions>
+    </GridLayoutDefinition>
+  </ReportParametersLayout>
+  <Code>Public Function Divider (ByVal Dividend As Double, ByVal Divisor As Double)
+If IsNothing(Divisor) Or Divisor = 0
+  Return 0
+Else
+  Return Dividend/Divisor
+End If
+End Function </Code>
+  <Language>en-US</Language>
+  <Variables>
+    <Variable Name="LabelHeaderandFooterLines">
+      <Value>#dde1ea</Value>
+    </Variable>
+    <Variable Name="DetailGroupandTotalLines">
+      <Value>#e8ebf1</Value>
+    </Variable>
+    <Variable Name="lblProject">
+      <Value>=Lookup("16Caption", Fields!EntityType.Value.ToString + Fields!cFieldName.Value, Fields!cFieldCaption.Value, "BQE_DS_CustomLabels")</Value>
+    </Variable>
+    <Variable Name="lblClient">
+      <Value>=Lookup("6Caption", Fields!EntityType.Value.ToString + Fields!cFieldName.Value, Fields!cFieldCaption.Value, "BQE_DS_CustomLabels")</Value>
+    </Variable>
+    <Variable Name="lblBHrs">
+      <Value>=Lookup("8B-Hrs", Fields!EntityType.Value.ToString + Fields!cFieldName.Value, Fields!cFieldCaption.Value, "BQE_DS_CustomLabels")</Value>
+    </Variable>
+  </Variables>
+  <ConsumeContainerWhitespace>true</ConsumeContainerWhitespace>
+  <rd:ReportUnitType>Inch</rd:ReportUnitType>
+  <rd:ReportID>75ef0b16-29c1-48d6-8073-5521a2d84755</rd:ReportID>
+</Report>

@@ -1,0 +1,820 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Report xmlns="http://schemas.microsoft.com/sqlserver/reporting/2016/01/reportdefinition" xmlns:rd="http://schemas.microsoft.com/SQLServer/reporting/reportdesigner" xmlns:am="http://schemas.microsoft.com/sqlserver/reporting/authoringmetadata">
+  <rd:ReportUnitType>Inch</rd:ReportUnitType>
+  <rd:ReportID>a8f3c2e1-4b5d-6e7f-8a9b-0c1d2e3f4a5b</rd:ReportID>
+  <am:AuthoringMetadata>
+    <am:CreatedBy>
+      <am:Name>MSRB</am:Name>
+      <am:Version>15.1.30001.02</am:Version>
+    </am:CreatedBy>
+    <am:UpdatedBy>
+      <am:Name>MSRB</am:Name>
+      <am:Version>15.1.30001.02</am:Version>
+    </am:UpdatedBy>
+    <am:LastModifiedTimestamp>2026-05-21T09:34:40.8493091Z</am:LastModifiedTimestamp>
+  </am:AuthoringMetadata>
+  <AutoRefresh>0</AutoRefresh>
+  <DataSources>
+    <DataSource Name="BQE_GlobalDataSource">
+      <rd:SecurityType>None</rd:SecurityType>
+      <ConnectionProperties>
+        <DataProvider>SQL</DataProvider>
+        <ConnectString>=Parameters!pConnectionString.Value</ConnectString>
+      </ConnectionProperties>
+      <rd:DataSourceID>f1e2d3c4-b5a6-9788-7766-554433221100</rd:DataSourceID>
+    </DataSource>
+  </DataSources>
+  <DataSets>
+    <DataSet Name="dsMain">
+      <Query>
+        <DataSourceName>BQE_GlobalDataSource</DataSourceName>
+        <QueryParameters>
+          <QueryParameter Name="@CustomReportName">
+            <rd:UserDefined>true</rd:UserDefined>
+            <Value>=Parameters!CustomReportName.Value</Value>
+          </QueryParameter>
+        </QueryParameters>
+        <CommandText>SELECT
+  rf.SortOrder,
+  rf.IsVisible,
+  rf.FilterLevel,
+  rfb.ReportFilterName
+FROM dbo.ReportFilter rf
+INNER JOIN dbo.ReportFilterBank rfb
+  ON rf.ReportFilterBank_ID = rfb.ReportFilterBank_ID
+WHERE rf.Report_ID = (
+    SELECT MAX(r.Report_ID)
+    FROM dbo.Reports r
+    WHERE r.isSystemReport = 0
+      AND r.ReportName = LTRIM(RTRIM(@CustomReportName))
+)
+ORDER BY rf.SortOrder, rfb.ReportFilterName;</CommandText>
+      </Query>
+      <Fields>
+        <Field Name="SortOrder">
+          <rd:TypeName>System.Int16</rd:TypeName>
+          <DataField>SortOrder</DataField>
+        </Field>
+        <Field Name="IsVisible">
+          <rd:TypeName>System.Boolean</rd:TypeName>
+          <DataField>IsVisible</DataField>
+        </Field>
+        <Field Name="FilterLevel">
+          <rd:TypeName>System.Int16</rd:TypeName>
+          <DataField>FilterLevel</DataField>
+        </Field>
+        <Field Name="ReportFilterName">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>ReportFilterName</DataField>
+        </Field>
+      </Fields>
+    </DataSet>
+    <DataSet Name="dsDoAction">
+      <Query>
+        <DataSourceName>BQE_GlobalDataSource</DataSourceName>
+        <QueryParameters>
+          <QueryParameter Name="@pAction">
+            <Value>=Parameters!Action.Value</Value>
+          </QueryParameter>
+          <QueryParameter Name="@pCustomReportName">
+            <Value>=Parameters!CustomReportName.Value</Value>
+          </QueryParameter>
+          <QueryParameter Name="@pStandardReportName">
+            <Value>=Parameters!StandardReportName.Value</Value>
+          </QueryParameter>
+          <QueryParameter Name="@pFilterName">
+            <Value>=Parameters!FilterName.Value</Value>
+          </QueryParameter>
+          <QueryParameter Name="@pCustomReportsCsv">
+            <Value>=Parameters!CustomReportsCsv.Value</Value>
+          </QueryParameter>
+        </QueryParameters>
+        <CommandText>/* Add Report Filters - dsDoAction
+Actions: NONE, ADDFILTER, ADDFILTERTOMANY
+Copies a filter definition from a system (standard) report to custom report(s).
+Based on: SQL for Filters payment date.sql
+*/
+DECLARE @Action NVARCHAR(30) = @pAction;
+
+DECLARE @CustomReportName NVARCHAR(510) = NULLIF(LTRIM(RTRIM(@pCustomReportName)), N'');
+DECLARE @StandardReportName NVARCHAR(510) = NULLIF(LTRIM(RTRIM(@pStandardReportName)), N'');
+DECLARE @FilterName NVARCHAR(510) = NULLIF(LTRIM(RTRIM(@pFilterName)), N'');
+DECLARE @CustomReportsCsv NVARCHAR(MAX) = NULLIF(LTRIM(RTRIM(@pCustomReportsCsv)), N'');
+
+IF @Action IS NULL OR @Action = N'NONE'
+BEGIN
+    SELECT 1 AS Success, N'No action executed.' AS [Message];
+    RETURN;
+END;
+
+BEGIN TRY
+BEGIN TRAN;
+
+DECLARE @StandardReportID UNIQUEIDENTIFIER;
+DECLARE @CustomReportID UNIQUEIDENTIFIER;
+DECLARE @StandardReportFilterID UNIQUEIDENTIFIER;
+
+IF @Action = N'ADDFILTER'
+BEGIN
+    IF @CustomReportName IS NULL
+        THROW 50210, 'CustomReportName is required for ADDFILTER.', 1;
+    IF @StandardReportName IS NULL
+        THROW 50211, 'StandardReportName is required for ADDFILTER.', 1;
+    IF @FilterName IS NULL
+        THROW 50212, 'FilterName is required for ADDFILTER.', 1;
+
+    SELECT @StandardReportID = r.Report_ID
+    FROM dbo.Reports r
+    WHERE r.isSystemReport = 1
+      AND r.ReportName = @StandardReportName;
+
+    SELECT @CustomReportID = r.Report_ID
+    FROM dbo.Reports r
+    WHERE r.isSystemReport = 0
+      AND r.ReportName = @CustomReportName;
+
+    IF @StandardReportID IS NULL
+        THROW 50213, 'Standard report not found (isSystemReport=1).', 1;
+    IF @CustomReportID IS NULL
+        THROW 50214, 'Custom report not found (isSystemReport=0).', 1;
+
+    SELECT @StandardReportFilterID = rf.ReportFilter_ID
+    FROM dbo.ReportFilter rf
+    INNER JOIN dbo.ReportFilterBank rfb
+        ON rf.ReportFilterBank_ID = rfb.ReportFilterBank_ID
+    WHERE rf.Report_ID = @StandardReportID
+      AND rfb.ReportFilterName = @FilterName;
+
+    IF @StandardReportFilterID IS NULL
+        THROW 50215, 'Filter not found on standard report.', 1;
+
+    IF EXISTS (
+        SELECT 1
+        FROM dbo.ReportFilter rf
+        INNER JOIN dbo.ReportFilterBank rfb
+            ON rf.ReportFilterBank_ID = rfb.ReportFilterBank_ID
+        WHERE rf.Report_ID = @CustomReportID
+          AND rfb.ReportFilterName = @FilterName
+    )
+        THROW 50216, 'Filter already exists on custom report.', 1;
+
+    INSERT INTO dbo.ReportFilter (
+        ReportFilter_ID,
+        Report_ID,
+        ReportFilterBank_ID,
+        IsVisible,
+        SortOrder,
+        FilterLevel
+    )
+    SELECT
+        NEWID(),
+        @CustomReportID,
+        ReportFilterBank_ID,
+        IsVisible,
+        SortOrder,
+        FilterLevel
+    FROM dbo.ReportFilter
+    WHERE ReportFilter.ReportFilter_ID = @StandardReportFilterID;
+
+    SELECT
+        1 AS Success,
+        CONCAT(N'Filter [', @FilterName, N'] added to custom report [', @CustomReportName, N'].') AS [Message];
+
+    IF @@TRANCOUNT &gt; 0 COMMIT;
+    RETURN;
+END;
+
+ELSE IF @Action = N'ADDFILTERTOMANY'
+BEGIN
+    IF @StandardReportName IS NULL
+        THROW 50221, 'StandardReportName is required for ADDFILTERTOMANY.', 1;
+    IF @FilterName IS NULL
+        THROW 50222, 'FilterName is required for ADDFILTERTOMANY.', 1;
+    IF @CustomReportsCsv IS NULL
+        THROW 50223, 'CustomReportsCsv is required for ADDFILTERTOMANY (CSV of custom ReportName values).', 1;
+
+    SELECT @StandardReportID = r.Report_ID
+    FROM dbo.Reports r
+    WHERE r.isSystemReport = 1
+      AND r.ReportName = @StandardReportName;
+
+    IF @StandardReportID IS NULL
+        THROW 50224, 'Standard report not found (isSystemReport=1).', 1;
+
+    SELECT @StandardReportFilterID = rf.ReportFilter_ID
+    FROM dbo.ReportFilter rf
+    INNER JOIN dbo.ReportFilterBank rfb
+        ON rf.ReportFilterBank_ID = rfb.ReportFilterBank_ID
+    WHERE rf.Report_ID = @StandardReportID
+      AND rfb.ReportFilterName = @FilterName;
+
+    IF @StandardReportFilterID IS NULL
+        THROW 50225, 'Filter not found on standard report.', 1;
+
+    DECLARE @AddedCount INT = 0;
+    DECLARE @SkippedCount INT = 0;
+
+    DECLARE @Targets TABLE (CustomReportId UNIQUEIDENTIFIER NOT NULL PRIMARY KEY);
+
+    WITH names AS (
+        SELECT CustomName = LTRIM(RTRIM([value]))
+        FROM OPENJSON (N'["' + REPLACE(REPLACE(@CustomReportsCsv, N'"', N'\"'), N',', N'","') + N'"]')
+    )
+    INSERT INTO @Targets (CustomReportId)
+    SELECT DISTINCT r.Report_ID
+    FROM names n
+    JOIN dbo.Reports r
+        ON r.ReportName = n.CustomName
+    WHERE r.isSystemReport = 0;
+
+    DECLARE @C UNIQUEIDENTIFIER;
+    DECLARE curCustom CURSOR LOCAL FAST_FORWARD FOR
+    SELECT CustomReportId FROM @Targets;
+
+    OPEN curCustom;
+    FETCH NEXT FROM curCustom INTO @C;
+
+    WHILE @@FETCH_STATUS = 0
+    BEGIN
+        IF EXISTS (
+            SELECT 1
+            FROM dbo.ReportFilter rf
+            INNER JOIN dbo.ReportFilterBank rfb
+                ON rf.ReportFilterBank_ID = rfb.ReportFilterBank_ID
+            WHERE rf.Report_ID = @C
+              AND rfb.ReportFilterName = @FilterName
+        )
+        BEGIN
+            SET @SkippedCount += 1;
+        END
+        ELSE
+        BEGIN
+            INSERT INTO dbo.ReportFilter (
+                ReportFilter_ID,
+                Report_ID,
+                ReportFilterBank_ID,
+                IsVisible,
+                SortOrder,
+                FilterLevel
+            )
+            SELECT
+                NEWID(),
+                @C,
+                ReportFilterBank_ID,
+                IsVisible,
+                SortOrder,
+                FilterLevel
+            FROM dbo.ReportFilter
+            WHERE ReportFilter.ReportFilter_ID = @StandardReportFilterID;
+
+            SET @AddedCount += 1;
+        END;
+
+        FETCH NEXT FROM curCustom INTO @C;
+    END;
+
+    CLOSE curCustom;
+    DEALLOCATE curCustom;
+
+    SELECT
+        1 AS Success,
+        CONCAT(
+            N'ADDFILTERTOMANY completed for filter [',
+            @FilterName,
+            N']. Added to ',
+            @AddedCount,
+            N' report(s); skipped ',
+            @SkippedCount,
+            N' (already had filter).'
+        ) AS [Message];
+
+    IF @@TRANCOUNT &gt; 0 COMMIT;
+    RETURN;
+END;
+
+ELSE
+BEGIN
+    THROW 50204, 'Invalid Action. Use NONE/ADDFILTER/ADDFILTERTOMANY.', 1;
+END;
+
+COMMIT;
+
+SELECT 1 AS Success, N'Action completed.' AS [Message];
+
+END TRY
+BEGIN CATCH
+    IF @@TRANCOUNT &gt; 0 ROLLBACK;
+    SELECT 0 AS Success, ERROR_MESSAGE() AS [Message];
+END CATCH;</CommandText>
+      </Query>
+      <Fields>
+        <Field Name="Success">
+          <rd:TypeName>System.Int32</rd:TypeName>
+          <DataField>Success</DataField>
+        </Field>
+        <Field Name="Message">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>Message</DataField>
+        </Field>
+      </Fields>
+    </DataSet>
+  </DataSets>
+  <ReportSections>
+    <ReportSection>
+      <Body>
+        <ReportItems>
+          <Tablix Name="TablixFilters">
+            <TablixBody>
+              <TablixColumns>
+                <TablixColumn>
+                  <Width>5in</Width>
+                </TablixColumn>
+                <TablixColumn>
+                  <Width>0.9in</Width>
+                </TablixColumn>
+                <TablixColumn>
+                  <Width>0.9in</Width>
+                </TablixColumn>
+                <TablixColumn>
+                  <Width>0.9in</Width>
+                </TablixColumn>
+              </TablixColumns>
+              <TablixRows>
+                <TablixRow>
+                  <Height>0.22in</Height>
+                  <TablixCells>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="HdrFilterName">
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>Filter Name</Value>
+                                  <Style>
+                                    <FontFamily>Century Gothic</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style />
+                            </Paragraph>
+                          </Paragraphs>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <BackgroundColor>WhiteSmoke</BackgroundColor>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingLeft>2pt</PaddingLeft>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="HdrVisible">
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>Visible</Value>
+                                  <Style>
+                                    <FontFamily>Century Gothic</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style />
+                            </Paragraph>
+                          </Paragraphs>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <BackgroundColor>WhiteSmoke</BackgroundColor>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingLeft>2pt</PaddingLeft>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="HdrSort">
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>Sort</Value>
+                                  <Style>
+                                    <FontFamily>Century Gothic</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style />
+                            </Paragraph>
+                          </Paragraphs>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <BackgroundColor>WhiteSmoke</BackgroundColor>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingLeft>2pt</PaddingLeft>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="HdrLevel">
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>Level</Value>
+                                  <Style>
+                                    <FontFamily>Century Gothic</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style />
+                            </Paragraph>
+                          </Paragraphs>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <BackgroundColor>WhiteSmoke</BackgroundColor>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingLeft>2pt</PaddingLeft>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                  </TablixCells>
+                </TablixRow>
+                <TablixRow>
+                  <Height>0.22in</Height>
+                  <TablixCells>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="ReportFilterName">
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Fields!ReportFilterName.Value</Value>
+                                  <Style>
+                                    <FontFamily>Century Gothic</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style />
+                            </Paragraph>
+                          </Paragraphs>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingLeft>2pt</PaddingLeft>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="IsVisible">
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Fields!IsVisible.Value</Value>
+                                  <Style>
+                                    <FontFamily>Century Gothic</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style />
+                            </Paragraph>
+                          </Paragraphs>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingLeft>2pt</PaddingLeft>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="SortOrder">
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Fields!SortOrder.Value</Value>
+                                  <Style>
+                                    <FontFamily>Century Gothic</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style />
+                            </Paragraph>
+                          </Paragraphs>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingLeft>2pt</PaddingLeft>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="FilterLevel">
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Fields!FilterLevel.Value</Value>
+                                  <Style>
+                                    <FontFamily>Century Gothic</FontFamily>
+                                    <FontSize>8pt</FontSize>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style />
+                            </Paragraph>
+                          </Paragraphs>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <VerticalAlign>Middle</VerticalAlign>
+                            <PaddingLeft>2pt</PaddingLeft>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                  </TablixCells>
+                </TablixRow>
+              </TablixRows>
+            </TablixBody>
+            <TablixColumnHierarchy>
+              <TablixMembers>
+                <TablixMember />
+                <TablixMember />
+                <TablixMember />
+                <TablixMember />
+              </TablixMembers>
+            </TablixColumnHierarchy>
+            <TablixRowHierarchy>
+              <TablixMembers>
+                <TablixMember>
+                  <KeepWithGroup>After</KeepWithGroup>
+                  <RepeatOnNewPage>true</RepeatOnNewPage>
+                </TablixMember>
+                <TablixMember>
+                  <Group Name="Details" />
+                  <SortExpressions>
+                    <SortExpression>
+                      <Value>=Fields!SortOrder.Value</Value>
+                    </SortExpression>
+                  </SortExpressions>
+                </TablixMember>
+              </TablixMembers>
+            </TablixRowHierarchy>
+            <DataSetName>dsMain</DataSetName>
+            <Top>0.05in</Top>
+            <Left>0.4in</Left>
+            <Height>0.44in</Height>
+            <Width>7.7in</Width>
+            <Style />
+          </Tablix>
+        </ReportItems>
+        <Height>0.55in</Height>
+        <Style />
+      </Body>
+      <Width>8.5in</Width>
+      <Page>
+        <PageHeader>
+          <Height>0.45in</Height>
+          <PrintOnFirstPage>true</PrintOnFirstPage>
+          <PrintOnLastPage>true</PrintOnLastPage>
+          <ReportItems>
+            <Textbox Name="TxtActionMessage">
+              <CanGrow>true</CanGrow>
+              <Paragraphs>
+                <Paragraph>
+                  <TextRuns>
+                    <TextRun>
+                      <Value>=UCASE(First(Fields!Message.Value, "dsDoAction"))</Value>
+                      <Style>
+                        <FontFamily>Century Gothic</FontFamily>
+                        <FontWeight>Bold</FontWeight>
+                      </Style>
+                    </TextRun>
+                  </TextRuns>
+                  <Style>
+                    <TextAlign>Center</TextAlign>
+                  </Style>
+                </Paragraph>
+              </Paragraphs>
+              <Top>0.15in</Top>
+              <Left>0.4in</Left>
+              <Height>0.25in</Height>
+              <Width>7.7in</Width>
+              <Style />
+            </Textbox>
+          </ReportItems>
+          <Style />
+        </PageHeader>
+        <PageFooter>
+          <Height>1.1in</Height>
+          <PrintOnFirstPage>true</PrintOnFirstPage>
+          <PrintOnLastPage>true</PrintOnLastPage>
+          <ReportItems>
+            <Textbox Name="TxtHelp">
+              <CanGrow>true</CanGrow>
+              <Paragraphs>
+                <Paragraph>
+                  <TextRuns>
+                    <TextRun>
+                      <Value>Actions: NONE | ADD FILTER (one custom report) | ADD FILTER TO MANY (CSV)
+
+Required — ADDFILTER: Custom Report Name, Standard Report Name, Filter Name
+Required — ADDFILTERTOMANY: Standard Report Name, Filter Name, Custom Reports Csv
+
+Standard report = isSystemReport=1 (e.g. Payment Details). Custom report = isSystemReport=0.</Value>
+                      <Style>
+                        <FontFamily>Century Gothic</FontFamily>
+                        <FontSize>8pt</FontSize>
+                      </Style>
+                    </TextRun>
+                  </TextRuns>
+                  <Style />
+                </Paragraph>
+              </Paragraphs>
+              <Top>0.1in</Top>
+              <Left>0.4in</Left>
+              <Height>0.9in</Height>
+              <Width>7.7in</Width>
+              <Style />
+            </Textbox>
+          </ReportItems>
+          <Style />
+        </PageFooter>
+        <InteractiveHeight>8.3in</InteractiveHeight>
+        <InteractiveWidth>8.5in</InteractiveWidth>
+        <LeftMargin>0in</LeftMargin>
+        <RightMargin>0in</RightMargin>
+        <TopMargin>0in</TopMargin>
+        <BottomMargin>0in</BottomMargin>
+        <Style>
+          <BackgroundColor>White</BackgroundColor>
+        </Style>
+      </Page>
+    </ReportSection>
+  </ReportSections>
+  <ReportParameters>
+    <ReportParameter Name="pConnectionString">
+      <DataType>String</DataType>
+      <DefaultValue>
+        <Values>
+          <Value>="Data Source=KO-SREP-001\SQLEXPRESS2012;Initial Catalog=GalaxySample"</Value>
+        </Values>
+      </DefaultValue>
+      <Prompt>pConnectionString</Prompt>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="Action">
+      <DataType>String</DataType>
+      <DefaultValue>
+        <Values>
+          <Value>NONE</Value>
+        </Values>
+      </DefaultValue>
+      <Prompt>Action</Prompt>
+      <ValidValues>
+        <ParameterValues>
+          <ParameterValue>
+            <Value>NONE</Value>
+            <Label>NONE</Label>
+          </ParameterValue>
+          <ParameterValue>
+            <Value>ADDFILTER</Value>
+            <Label>ADD FILTER TO CUSTOM REPORT</Label>
+          </ParameterValue>
+          <ParameterValue>
+            <Value>ADDFILTERTOMANY</Value>
+            <Label>ADD FILTER TO MULTIPLE CUSTOM REPORTS</Label>
+          </ParameterValue>
+        </ParameterValues>
+      </ValidValues>
+    </ReportParameter>
+    <ReportParameter Name="CustomReportName">
+      <DataType>String</DataType>
+      <DefaultValue>
+        <Values>
+          <Value>="OneLLP - Attorney Fee Combined"</Value>
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>Custom Report Name (target)</Prompt>
+    </ReportParameter>
+    <ReportParameter Name="StandardReportName">
+      <DataType>String</DataType>
+      <DefaultValue>
+        <Values>
+          <Value>="Payment Details"</Value>
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>Standard Report Name (source)</Prompt>
+    </ReportParameter>
+    <ReportParameter Name="FilterName">
+      <DataType>String</DataType>
+      <DefaultValue>
+        <Values>
+          <Value>="Payment Date"</Value>
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>Filter Name To Add</Prompt>
+    </ReportParameter>
+    <ReportParameter Name="CustomReportsCsv">
+      <DataType>String</DataType>
+      <DefaultValue>
+        <Values>
+          <Value>=""</Value>
+        </Values>
+      </DefaultValue>
+      <AllowBlank>true</AllowBlank>
+      <Prompt>Custom Reports Csv (for ADD TO MANY)</Prompt>
+    </ReportParameter>
+  </ReportParameters>
+  <ReportParametersLayout>
+    <GridLayoutDefinition>
+      <NumberOfColumns>4</NumberOfColumns>
+      <NumberOfRows>2</NumberOfRows>
+      <CellDefinitions>
+        <CellDefinition>
+          <ColumnIndex>0</ColumnIndex>
+          <RowIndex>0</RowIndex>
+          <ParameterName>pConnectionString</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>1</ColumnIndex>
+          <RowIndex>0</RowIndex>
+          <ParameterName>Action</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>2</ColumnIndex>
+          <RowIndex>0</RowIndex>
+          <ParameterName>CustomReportName</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>3</ColumnIndex>
+          <RowIndex>0</RowIndex>
+          <ParameterName>StandardReportName</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>0</ColumnIndex>
+          <RowIndex>1</RowIndex>
+          <ParameterName>FilterName</ParameterName>
+        </CellDefinition>
+        <CellDefinition>
+          <ColumnIndex>1</ColumnIndex>
+          <RowIndex>1</RowIndex>
+          <ParameterName>CustomReportsCsv</ParameterName>
+        </CellDefinition>
+      </CellDefinitions>
+    </GridLayoutDefinition>
+  </ReportParametersLayout>
+  <Language>en-US</Language>
+  <ConsumeContainerWhitespace>true</ConsumeContainerWhitespace>
+</Report>

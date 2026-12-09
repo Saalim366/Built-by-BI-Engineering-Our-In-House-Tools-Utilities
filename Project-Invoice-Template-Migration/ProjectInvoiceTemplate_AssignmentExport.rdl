@@ -1,6 +1,6 @@
-<?xml version='1.0' encoding='utf-8'?>
+<?xml version="1.0" encoding="utf-8"?>
 <Report xmlns="http://schemas.microsoft.com/sqlserver/reporting/2016/01/reportdefinition" xmlns:rd="http://schemas.microsoft.com/SQLServer/reporting/reportdesigner">
-  <Description>Read-only current-company invoice-template assignment export. Excel contains only the assignment table, including Status. CSV contains only ProjectID, StandardTemplateName, JointTemplateName and ManualTemplateName; unassigned roles are blank. Restore accepts this CSV file only. Source issues block CSV assignment-data export. No permanent table or procedure required.</Description>
+  <Description>Read-only current-company assignment backup. CSV contains ProjectID, StandardTemplateName, JointTemplateName, ManualTemplateName, CompanyName and BackupTakenAt (UTC). Source issues block assignment export. Use Build_Restore_Report.html to create a restore report.</Description>
   <Author>BQE CORE migration utility</Author>
   <AutoRefresh>0</AutoRefresh>
   <InitialPageName>Assignments</InitialPageName>
@@ -22,7 +22,7 @@
 PROJECT INVOICE TEMPLATE ASSIGNMENT EXPORT | SQL Server 2022
 Read-only against CORE. Run in the current company's PILOT database.
 The RDL embeds this exact query. No permanent table/procedure is required.
-Export the report directly to CSV for ProjectInvoiceTemplate_AssignmentRestore.sql.
+Export the six-column CSV for Build_Restore_Report.html.
 Excel is a table-only review export, not a restore input. No SQL data block is generated.
 NULL and the all-zero GUID both mean NOT ASSIGNED.
 */
@@ -43,6 +43,10 @@ DECLARE @Zero UNIQUEIDENTIFIER = '00000000-0000-0000-0000-000000000000';
 DECLARE @BackupID UNIQUEIDENTIFIER = NEWID();
 DECLARE @CapturedAtUtc DATETIME2(0);
 DECLARE @DatabaseName NVARCHAR(128) = DB_NAME();
+DECLARE @CompanyName NVARCHAR(MAX), @CompanyRows BIGINT;
+DECLARE @CompanyIssue NVARCHAR(500) = NULL;
+IF OBJECT_ID(N'dbo.Company', N'U') IS NULL
+    THROW 51203, 'Company information is unavailable. Export blocked.', 1;
 
 DROP TABLE IF EXISTS #PEProjects;
 DROP TABLE IF EXISTS #PETemplates;
@@ -58,17 +62,29 @@ DROP TABLE IF EXISTS #PEOutput;
 -- Hold source reads only while taking the two-table snapshot.
 BEGIN TRY
     BEGIN TRANSACTION;
+    SELECT @CompanyRows = COUNT_BIG(*),
+           @CompanyName = MAX(LTRIM(RTRIM(CONVERT(NVARCHAR(MAX), CoName))))
+    FROM dbo.Company WITH (HOLDLOCK);
+    -- Return a normal report result for company validation failures.
+    -- Empty source snapshots prevent assignment rows from reaching any export.
+    IF @CompanyRows &lt;&gt; 1
+        SET @CompanyIssue = N'Export blocked: Company information could not be verified. Please ask your administrator to review the company setup, then run this report again.';
+    ELSE IF NULLIF(@CompanyName, N'') IS NULL
+        SET @CompanyIssue = N'Export blocked: Company name is missing. Add the company name in CORE Company Settings, then run this report again.';
+    ELSE IF DATALENGTH(@CompanyName) &gt; 8000
+        SET @CompanyIssue = N'Export blocked: Company name exceeds the supported length. Please ask your administrator to review the company name, then run this report again.';
     SELECT IDENTITY(INT, 1, 1) AS SourceRowNo, P.Project_ID,
            CONVERT(NVARCHAR(MAX), P.ProjectID) COLLATE DATABASE_DEFAULT AS ProjectID,
            NULLIF(P.StandardInvoiceTemplate_ID, @Zero) AS StandardInvoiceTemplate_ID,
            NULLIF(P.JointInvoiceTemplate_ID, @Zero) AS JointInvoiceTemplate_ID,
            NULLIF(P.ManualInvoiceTemplate_ID, @Zero) AS ManualInvoiceTemplate_ID
-    INTO #PEProjects FROM dbo.Project AS P WITH (HOLDLOCK);
+    INTO #PEProjects FROM dbo.Project AS P WITH (HOLDLOCK)
+    WHERE @CompanyIssue IS NULL;
 
     SELECT T.InvoiceTemplate_ID,
            CONVERT(NVARCHAR(MAX), T.Name) COLLATE DATABASE_DEFAULT AS TemplateName
     INTO #PETemplates FROM dbo.InvoiceTemplate AS T WITH (HOLDLOCK)
-    WHERE T.InvoiceTemplate_ID &lt;&gt; @Zero;
+    WHERE T.InvoiceTemplate_ID &lt;&gt; @Zero AND @CompanyIssue IS NULL;
     SET @CapturedAtUtc = SYSUTCDATETIME();
     COMMIT TRANSACTION;
 END TRY
@@ -151,11 +167,12 @@ DECLARE @UnassignedProjectCount INT = (SELECT COUNT(*) FROM #PEProjects) - @Proj
 DECLARE @StandardCount INT = (SELECT COUNT(*) FROM #PESlots WHERE TemplateRole = N'Standard' AND AssignedTemplate_ID IS NOT NULL);
 DECLARE @JointCount INT = (SELECT COUNT(*) FROM #PESlots WHERE TemplateRole = N'Joint' AND AssignedTemplate_ID IS NOT NULL);
 DECLARE @ManualCount INT = (SELECT COUNT(*) FROM #PESlots WHERE TemplateRole = N'Manual' AND AssignedTemplate_ID IS NOT NULL);
-DECLARE @Status NVARCHAR(12) = CASE WHEN @IssueCount &gt; 0 THEN N'REVIEW' WHEN @ProjectCount = 0 THEN N'EMPTY' ELSE N'READY' END;
+DECLARE @Status NVARCHAR(12) = CASE WHEN @CompanyIssue IS NOT NULL THEN N'BLOCKED' WHEN @IssueCount &gt; 0 THEN N'REVIEW' WHEN @ProjectCount = 0 THEN N'EMPTY' ELSE N'READY' END;
 DECLARE @Message NVARCHAR(500) = CASE
+    WHEN @CompanyIssue IS NOT NULL THEN @CompanyIssue
     WHEN @IssueCount &gt; 0 THEN N'Backup not generated. Correct the issues listed below, then run the report again. No data has been changed.'
     WHEN @ProjectCount = 0 THEN N'No invoice-template assignments were found. Nothing needs to be backed up. No data has been changed.'
-    ELSE N'Ready to export. Save the four-column CSV before migration and use that file with the restore script. Excel is for table-only review. No data has been changed.' END;
+    ELSE N'Ready to export. Save the six-column CSV before migration and use it with Build_Restore_Report.html. Excel is for table-only review. No data has been changed.' END;
 
 CREATE TABLE #PEOutput (
     RowKind NVARCHAR(10) NOT NULL, SortGroup INT NOT NULL, SortKey BIGINT NOT NULL,
@@ -180,7 +197,9 @@ INSERT #PEOutput (RowKind, SortGroup, SortKey, ProjectID, TemplateRole, IssueTem
 SELECT N'ISSUE', 2, ROW_NUMBER() OVER (ORDER BY SourceRowNo, TemplateRole), ProjectID, TemplateRole, TemplateName, IssueMessage
 FROM #PEIssues;
 
-SELECT @DatabaseName AS DatabaseName, @CapturedAtUtc AS CapturedAtUtc,
+SELECT @CompanyName AS CompanyName,
+       CONVERT(NVARCHAR(19), @CapturedAtUtc, 126) + N'Z' AS BackupTakenAt,
+       @DatabaseName AS DatabaseName, @CapturedAtUtc AS CapturedAtUtc,
        CONVERT(NVARCHAR(36), @BackupID) AS BackupID, @Status AS ExportStatus, @Message AS ExportMessage,
        @ProjectCount AS ProjectCount, @UnassignedProjectCount AS UnassignedProjectCount,
        @StandardCount AS StandardCount, @JointCount AS JointCount, @ManualCount AS ManualCount,
@@ -276,7 +295,7 @@ FROM #PEOutput ORDER BY SortGroup, SortKey;
           <DataField>RowMessage</DataField>
           <rd:TypeName>System.String</rd:TypeName>
         </Field>
-        </Fields>
+        <Field Name="CompanyName"><DataField>CompanyName</DataField><rd:TypeName>System.String</rd:TypeName></Field><Field Name="BackupTakenAt"><DataField>BackupTakenAt</DataField><rd:TypeName>System.String</rd:TypeName></Field></Fields>
     </DataSet>
   </DataSets>
   <ReportSections>
@@ -712,7 +731,7 @@ FROM #PEOutput ORDER BY SortGroup, SortKey;
                   <Color>#64748B</Color>
                 </Style>
                 <DataElementOutput>NoOutput</DataElementOutput>
-              <PageName>Assignments</PageName><Visibility><Hidden>=Not(Globals!RenderFormat.Name = "EXCELOPENXML" Or Globals!RenderFormat.Name = "EXCEL")</Hidden></Visibility></Tablix>
+              <PageName>Assignments</PageName><Visibility><Hidden>=Not(Globals!RenderFormat.Name = "EXCELOPENXML" Or Globals!RenderFormat.Name = "EXCEL") Or First(Fields!ExportStatus.Value, "dsExportAssignments") = "BLOCKED"</Hidden></Visibility></Tablix>
               <Rectangle Name="AssignmentSection">
             <ReportItems>
               <Rectangle Name="HeaderPanel">
@@ -802,12 +821,21 @@ FROM #PEOutput ORDER BY SortGroup, SortKey;
                   <Paragraph>
                     <TextRuns>
                       <TextRun>
-                        <Value>="CURRENT COMPANY DATABASE  |  " &amp; First(Fields!DatabaseName.Value, "dsExportAssignments")</Value>
+                        <Value>Company: </Value>
                         <Style>
                           <FontFamily>Arial</FontFamily>
-                          <FontSize>9pt</FontSize>
+                          <FontSize>12pt</FontSize>
+                          <FontWeight>Normal</FontWeight>
+                          <Color>#526579</Color>
+                        </Style>
+                      </TextRun>
+                    <TextRun>
+                        <Value>=First(Fields!CompanyName.Value, "dsExportAssignments")</Value>
+                        <Style>
+                          <FontFamily>Arial</FontFamily>
+                          <FontSize>16pt</FontSize>
                           <FontWeight>Bold</FontWeight>
-                          <Color>#24364B</Color>
+                          <Color>#007F83</Color>
                         </Style>
                       </TextRun>
                     </TextRuns>
@@ -818,9 +846,9 @@ FROM #PEOutput ORDER BY SortGroup, SortKey;
                 </Paragraphs>
                 <Top>1.04in</Top>
                 <Left>0in</Left>
-                <Height>0.24in</Height>
+                <Height>.34in</Height>
                 <Width>10.6in</Width>
-                <Style>
+                <Visibility><Hidden>=First(Fields!ExportStatus.Value, "dsExportAssignments") = "BLOCKED"</Hidden></Visibility><Style>
                   <VerticalAlign>Middle</VerticalAlign>
                   <PaddingLeft>0pt</PaddingLeft>
                   <PaddingRight>0pt</PaddingRight>
@@ -850,11 +878,11 @@ FROM #PEOutput ORDER BY SortGroup, SortKey;
                     </Style>
                   </Paragraph>
                 </Paragraphs>
-                <Top>1.34in</Top>
+                <Top>1.42in</Top>
                 <Left>0in</Left>
                 <Height>0.21in</Height>
                 <Width>10.6in</Width>
-                <Style>
+                <Visibility><Hidden>=First(Fields!ExportStatus.Value, "dsExportAssignments") = "BLOCKED"</Hidden></Visibility><Style>
                   <VerticalAlign>Middle</VerticalAlign>
                   <PaddingLeft>0pt</PaddingLeft>
                   <PaddingRight>0pt</PaddingRight>
@@ -935,11 +963,11 @@ FROM #PEOutput ORDER BY SortGroup, SortKey;
                   </Textbox>
                 </ReportItems>
                 <KeepTogether>false</KeepTogether>
-                <Top>1.72in</Top>
+                <Top>2.84in</Top>
                 <Left>0.0in</Left>
                 <Height>0.69in</Height>
                 <Width>2.5in</Width>
-                <Style>
+                <Visibility><Hidden>=First(Fields!ExportStatus.Value, "dsExportAssignments") = "BLOCKED"</Hidden></Visibility><Style>
                   <BackgroundColor>#F1F5F9</BackgroundColor>
                 </Style>
               </Rectangle>
@@ -1015,11 +1043,11 @@ FROM #PEOutput ORDER BY SortGroup, SortKey;
                   </Textbox>
                 </ReportItems>
                 <KeepTogether>false</KeepTogether>
-                <Top>1.72in</Top>
+                <Top>2.84in</Top>
                 <Left>2.7in</Left>
                 <Height>0.69in</Height>
                 <Width>2.5in</Width>
-                <Style>
+                <Visibility><Hidden>=First(Fields!ExportStatus.Value, "dsExportAssignments") = "BLOCKED"</Hidden></Visibility><Style>
                   <BackgroundColor>#F1F5F9</BackgroundColor>
                 </Style>
               </Rectangle>
@@ -1095,11 +1123,11 @@ FROM #PEOutput ORDER BY SortGroup, SortKey;
                   </Textbox>
                 </ReportItems>
                 <KeepTogether>false</KeepTogether>
-                <Top>1.72in</Top>
+                <Top>2.84in</Top>
                 <Left>5.4in</Left>
                 <Height>0.69in</Height>
                 <Width>2.5in</Width>
-                <Style>
+                <Visibility><Hidden>=First(Fields!ExportStatus.Value, "dsExportAssignments") = "BLOCKED"</Hidden></Visibility><Style>
                   <BackgroundColor>#F1F5F9</BackgroundColor>
                 </Style>
               </Rectangle>
@@ -1175,11 +1203,11 @@ FROM #PEOutput ORDER BY SortGroup, SortKey;
                   </Textbox>
                 </ReportItems>
                 <KeepTogether>false</KeepTogether>
-                <Top>1.72in</Top>
+                <Top>2.84in</Top>
                 <Left>8.100000000000001in</Left>
                 <Height>0.69in</Height>
                 <Width>2.5in</Width>
-                <Style>
+                <Visibility><Hidden>=First(Fields!ExportStatus.Value, "dsExportAssignments") = "BLOCKED"</Hidden></Visibility><Style>
                   <BackgroundColor>#F1F5F9</BackgroundColor>
                 </Style>
               </Rectangle>
@@ -1190,12 +1218,12 @@ FROM #PEOutput ORDER BY SortGroup, SortKey;
                   <Paragraph>
                     <TextRuns>
                       <TextRun>
-                        <Value>=If(First(Fields!ExportStatus.Value, "dsExportAssignments")="READY", "Ready to export. Choose CSV to back up assignments for the restore script. Choose Excel for a table-only review. No data has been changed.", First(Fields!ExportMessage.Value, "dsExportAssignments"))</Value>
+                        <Value>=IIF(First(Fields!ExportStatus.Value, "dsExportAssignments") = "READY", "Ready to export. Choose CSV to save your assignment backup.", First(Fields!ExportMessage.Value, "dsExportAssignments"))</Value>
                         <Style>
                           <FontFamily>Arial</FontFamily>
-                          <FontSize>9.5pt</FontSize>
+                          <FontSize>18pt</FontSize>
                           <FontWeight>Bold</FontWeight>
-                          <Color>#24364B</Color>
+                          <Color>=IIF(First(Fields!ExportStatus.Value, "dsExportAssignments") = "BLOCKED", "#9B1C1C", "#20495D")</Color>
                         </Style>
                       </TextRun>
                     </TextRuns>
@@ -1204,9 +1232,9 @@ FROM #PEOutput ORDER BY SortGroup, SortKey;
                     </Style>
                   </Paragraph>
                 </Paragraphs>
-                <Top>2.56in</Top>
+                <Top>1.72in</Top>
                 <Left>0in</Left>
-                <Height>0.56in</Height>
+                <Height>.96in</Height>
                 <Width>10.6in</Width>
                 <Style>
                   <VerticalAlign>Middle</VerticalAlign>
@@ -1214,7 +1242,7 @@ FROM #PEOutput ORDER BY SortGroup, SortKey;
                   <PaddingRight>7pt</PaddingRight>
                   <PaddingTop>7pt</PaddingTop>
                   <PaddingBottom>7pt</PaddingBottom>
-                  <BackgroundColor>=If(First(Fields!ExportStatus.Value, "dsExportAssignments")="REVIEW", "#FFF7ED", "#ECFDF5")</BackgroundColor>
+                  <BackgroundColor>=IIF(First(Fields!ExportStatus.Value, "dsExportAssignments") = "BLOCKED", "#FEF2F2", "#EDF5F5")</BackgroundColor>
                 </Style>
                 <DataElementOutput>NoOutput</DataElementOutput>
               </Textbox>
@@ -1239,11 +1267,11 @@ FROM #PEOutput ORDER BY SortGroup, SortKey;
                     </Style>
                   </Paragraph>
                 </Paragraphs>
-                <Top>3.31in</Top>
+                <Top>3.70in</Top>
                 <Left>0in</Left>
                 <Height>0.25in</Height>
                 <Width>10.6in</Width>
-                <Style>
+                <Visibility><Hidden>=First(Fields!ExportStatus.Value, "dsExportAssignments") = "BLOCKED"</Hidden></Visibility><Style>
                   <VerticalAlign>Middle</VerticalAlign>
                   <PaddingLeft>0pt</PaddingLeft>
                   <PaddingRight>0pt</PaddingRight>
@@ -1273,11 +1301,11 @@ FROM #PEOutput ORDER BY SortGroup, SortKey;
                     </Style>
                   </Paragraph>
                 </Paragraphs>
-                <Top>3.63in</Top>
+                <Top>4.02in</Top>
                 <Left>0in</Left>
                 <Height>0.23in</Height>
                 <Width>10.6in</Width>
-                <Style>
+                <Visibility><Hidden>=First(Fields!ExportStatus.Value, "dsExportAssignments") = "BLOCKED"</Hidden></Visibility><Style>
                   <VerticalAlign>Middle</VerticalAlign>
                   <PaddingLeft>0pt</PaddingLeft>
                   <PaddingRight>0pt</PaddingRight>
@@ -1705,11 +1733,11 @@ FROM #PEOutput ORDER BY SortGroup, SortKey;
                   </Filter>
                 </Filters>
                 <NoRowsMessage>No projects with invoice-template assignments were found.</NoRowsMessage>
-                <Top>4.000in</Top>
+                <Top>4.39in</Top>
                 <Left>0.000in</Left>
                 <Height>0.740in</Height>
                 <Width>10.600in</Width>
-                <Style>
+                <Visibility><Hidden>=First(Fields!ExportStatus.Value, "dsExportAssignments") = "BLOCKED"</Hidden></Visibility><Style>
                   <FontFamily>Arial</FontFamily>
                   <FontSize>9pt</FontSize>
                   <Color>#64748B</Color>
@@ -2110,7 +2138,7 @@ FROM #PEOutput ORDER BY SortGroup, SortKey;
                   </Tablix>
                 </ReportItems>
                 <KeepTogether>false</KeepTogether>
-                <Top>4.91in</Top>
+                <Top>5.30in</Top>
                 <Left>0in</Left>
                 <Height>1.04in</Height>
                 <Width>10.6in</Width>
@@ -2123,7 +2151,7 @@ FROM #PEOutput ORDER BY SortGroup, SortKey;
             <KeepTogether>false</KeepTogether>
             <Top>0.74in</Top>
             <Left>0in</Left>
-            <Height>5.95in</Height>
+            <Height>6.34in</Height>
             <Width>10.6in</Width>
             <Style/>
           <Visibility><Hidden>=Globals!RenderFormat.Name = "EXCELOPENXML" Or Globals!RenderFormat.Name = "EXCEL"</Hidden></Visibility></Rectangle>
@@ -2131,16 +2159,22 @@ FROM #PEOutput ORDER BY SortGroup, SortKey;
             <TablixBody>
               <TablixColumns>
                 <TablixColumn>
-                  <Width>1.6in</Width>
+                  <Width>1.4in</Width>
                 </TablixColumn>
                 <TablixColumn>
-                  <Width>3.0in</Width>
+                  <Width>1.8in</Width>
                 </TablixColumn>
                 <TablixColumn>
-                  <Width>3.0in</Width>
+                  <Width>1.8in</Width>
                 </TablixColumn>
                 <TablixColumn>
-                  <Width>3.0in</Width>
+                  <Width>1.8in</Width>
+                </TablixColumn>
+              <TablixColumn>
+                  <Width>1.8in</Width>
+                </TablixColumn>
+              <TablixColumn>
+                  <Width>2in</Width>
                 </TablixColumn>
               </TablixColumns>
               <TablixRows>
@@ -2262,6 +2296,76 @@ FROM #PEOutput ORDER BY SortGroup, SortKey;
                               <TextRuns>
                                 <TextRun>
                                   <Value>ManualTemplateName</Value>
+                                  <Style>
+                                    <FontFamily>Arial</FontFamily>
+                                    <FontSize>9pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                    <Color>White</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Left</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <Style>
+                            <VerticalAlign>Top</VerticalAlign>
+                            <PaddingLeft>4pt</PaddingLeft>
+                            <PaddingRight>4pt</PaddingRight>
+                            <PaddingTop>4pt</PaddingTop>
+                            <PaddingBottom>4pt</PaddingBottom>
+                            <BackgroundColor>#24485C</BackgroundColor>
+                          </Style>
+                          <DataElementOutput>NoOutput</DataElementOutput>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                  <TablixCell>
+                      <CellContents>
+                        <Textbox Name="CSV_0_CompanyName">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>CompanyName</Value>
+                                  <Style>
+                                    <FontFamily>Arial</FontFamily>
+                                    <FontSize>9pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                    <Color>White</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Left</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <Style>
+                            <VerticalAlign>Top</VerticalAlign>
+                            <PaddingLeft>4pt</PaddingLeft>
+                            <PaddingRight>4pt</PaddingRight>
+                            <PaddingTop>4pt</PaddingTop>
+                            <PaddingBottom>4pt</PaddingBottom>
+                            <BackgroundColor>#24485C</BackgroundColor>
+                          </Style>
+                          <DataElementOutput>NoOutput</DataElementOutput>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                  <TablixCell>
+                      <CellContents>
+                        <Textbox Name="CSV_0_BackupTakenAt">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>BackupTakenAt</Value>
                                   <Style>
                                     <FontFamily>Arial</FontFamily>
                                     <FontSize>9pt</FontSize>
@@ -2436,6 +2540,78 @@ FROM #PEOutput ORDER BY SortGroup, SortKey;
                         </Textbox>
                       </CellContents>
                     </TablixCell>
+                  <TablixCell>
+                      <CellContents>
+                        <Textbox Name="CSV_1_CompanyName">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Fields!CompanyName.Value</Value>
+                                  <Style>
+                                    <FontFamily>Arial</FontFamily>
+                                    <FontSize>9pt</FontSize>
+                                    <FontWeight>Normal</FontWeight>
+                                    <Color>#334155</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Left</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <Style>
+                            <VerticalAlign>Top</VerticalAlign>
+                            <PaddingLeft>4pt</PaddingLeft>
+                            <PaddingRight>4pt</PaddingRight>
+                            <PaddingTop>4pt</PaddingTop>
+                            <PaddingBottom>4pt</PaddingBottom>
+                            <BackgroundColor>=If(RowNumber("CSVAssignments") Mod 2 = 0, "#F1F5F9", "White")</BackgroundColor>
+                          </Style>
+                          <DataElementName>CompanyName</DataElementName>
+                          <DataElementOutput>Output</DataElementOutput>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                  <TablixCell>
+                      <CellContents>
+                        <Textbox Name="CSV_1_BackupTakenAt">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Fields!BackupTakenAt.Value</Value>
+                                  <Style>
+                                    <FontFamily>Arial</FontFamily>
+                                    <FontSize>9pt</FontSize>
+                                    <FontWeight>Normal</FontWeight>
+                                    <Color>#334155</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Left</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <Style>
+                            <VerticalAlign>Top</VerticalAlign>
+                            <PaddingLeft>4pt</PaddingLeft>
+                            <PaddingRight>4pt</PaddingRight>
+                            <PaddingTop>4pt</PaddingTop>
+                            <PaddingBottom>4pt</PaddingBottom>
+                            <BackgroundColor>=If(RowNumber("CSVAssignments") Mod 2 = 0, "#F1F5F9", "White")</BackgroundColor>
+                          </Style>
+                          <DataElementName>BackupTakenAt</DataElementName>
+                          <DataElementOutput>Output</DataElementOutput>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
                   </TablixCells>
                 </TablixRow>
               </TablixRows>
@@ -2446,6 +2622,8 @@ FROM #PEOutput ORDER BY SortGroup, SortKey;
                 <TablixMember/>
                 <TablixMember/>
                 <TablixMember/>
+              <TablixMember/>
+              <TablixMember/>
               </TablixMembers>
             </TablixColumnHierarchy>
             <TablixRowHierarchy>
@@ -2486,7 +2664,7 @@ FROM #PEOutput ORDER BY SortGroup, SortKey;
               </Filter>
             </Filters>
             <NoRowsMessage/>
-            <Top>6.69in</Top>
+            <Top>7.08in</Top>
             <Left>0in</Left>
             <Height>0.740in</Height>
             <Width>10.6in</Width>
@@ -2502,7 +2680,7 @@ FROM #PEOutput ORDER BY SortGroup, SortKey;
             </Visibility>
           </Tablix>
         </ReportItems>
-        <Height>7.43in</Height>
+        <Height>7.82in</Height>
         <Style/>
       </Body>
       <Width>10.6in</Width>

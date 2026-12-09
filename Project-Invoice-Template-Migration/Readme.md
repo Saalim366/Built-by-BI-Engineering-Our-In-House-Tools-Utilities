@@ -1,71 +1,74 @@
 # Project Invoice Template Migration Utility
 
-Developed in-house by the **BQE CORE BI Engineering team** to preserve and restore project invoice-template assignments during migration.
+Back up **Standard, Joint, and Manual invoice-template assignments** from the pilot company and restore them after final migration in BQE CORE.
 
-## Problem
+The utility matches **ProjectID and template names**, so it works even when internal project and template GUIDs change. It avoids manually recreating assignments across hundreds or thousands of projects.
 
-Projects may lose their Standard, Joint, and Manual invoice-template assignments during final migration. Internal `Project_ID` and `InvoiceTemplate_ID` values may also change, making the original database IDs unsuitable for restoring assignments.
+## Files
 
-Recreating these assignments manually can take hours for customers with hundreds or thousands of projects.
+| File | Purpose |
+| --- | --- |
+| `ProjectInvoiceTemplate_AssignmentExport.rdl` | Exports the pilot company's assignments to CSV. |
+| `Build_Restore_Report.html` | Converts that CSV into a company-specific restore RDL, locally in your browser. |
+| `ProjectInvoiceTemplate_AssignmentRestore_Template.rdl` | Developer reference template, already bundled inside the HTML converter. Do not upload this empty template to restore assignments. |
 
-## Solution
+No PowerShell or separate SQL script is required. The generated restore RDL contains the saved mapping as JSON and the restore SQL.
 
-The utility exports assignments using **ProjectID and template names**, then resolves their corresponding database IDs after migration.
+## Before you start
 
-### Workflow
+Test in a non-production company and keep an approved database backup. Use the company's approved report connection and permissions. The final company must contain the required projects and invoice templates with matching ProjectIDs and template names.
 
-1. **Export:** Run the export RDL in the source company and export the mapping to CSV.
-2. **Prepare:** Use the converter to embed the CSV mapping as JSON inside a restore RDL.
-3. **Preview:** Run the restore RDL in the destination company to validate matches and review proposed changes.
-4. **Apply:** Confirm the target database and apply the validated assignments.
+## How to use
 
-The generated restore RDL contains the mapping, so SQL Server does not need access to the original CSV file.
+### 1. Export from the pilot company
 
-## Export Format
+1. Select the correct pilot company and upload/open `ProjectInvoiceTemplate_AssignmentExport.rdl`.
+2. Run the report and verify the company name and assignments. Resolve any blocked messages.
+3. Select **Export > CSV** and preserve the original file unchanged.
 
-The CSV contains four columns:
+The CSV contains six columns:
 
-| Column | Purpose |
-|---|---|
-| ProjectID | Identifies the project |
-| StandardTemplateName | Standard invoice-template assignment |
-| JointTemplateName | Joint invoice-template assignment |
-| ManualTemplateName | Manual invoice-template assignment |
+```text
+ProjectID,StandardTemplateName,JointTemplateName,ManualTemplateName,CompanyName,BackupTakenAt
+```
 
-The mapping does not depend on legacy GUIDs.
+Use the CSV export, not Excel. Re-export older four-column backups. `BackupTakenAt` records the snapshot time in UTC.
 
-## Restore Logic
+### 2. Generate the restore RDL
 
-The restore query:
+1. Open `Build_Restore_Report.html` in Edge or Chrome.
+2. Select the CSV and review the company, backup time, and assignment counts.
+3. Enter a company-specific filename and click **Download restore RDL**.
+4. Keep both the generated RDL and original CSV in approved backup storage.
 
-- Matches each saved ProjectID to the destination project.
-- Matches each saved template name to the destination invoice template.
-- Uses the matched IDs to update the project's Standard, Joint, and Manual template assignments.
+The converter runs locally and does not connect to or update the database.
 
-The same template can be assigned to multiple projects. However, multiple template records with the same name create an ambiguous match and require resolution before restoring.
+### 3. Preview after final migration (
+
+1. Select the correct final company and upload the **generated restore RDL**.
+[ Steps 2-4 can be ignored]
+2. Keep **Action = Preview - no changes** and **Replace different existing assignments? = No - block conflicts**.
+3. Click **View Report** if required. Check the company, backup time, status, and comparison rows.
+4. Resolve blocked records before applying. Uploading the file alone does not run validation.
+
+### 4. Apply and verify
+
+1. Enable replacement only if you intentionally want to overwrite different existing assignments.
+2. Select **Action = Apply assignments**, then **View Report**.
+3. Confirm the report says **Restore complete** and verify the assignments in CORE.
+4. Immediately return Action to **Preview - no changes** before refreshing or exporting. Report actions can execute the query again.
 
 ## Safeguards
 
-- Preview changes before applying updates.
-- Missing or ambiguous matches block updates.
-- Replacing an existing, different assignment requires explicit overwrite approval.
-- Blank saved template values leave current assignments unchanged.
-- Only invoice-template assignment fields are updated; projects and templates are not created or deleted.
+- **Company mismatch:** blocks all updates, including overwrite, and displays both company names. Validation runs on Preview and again inside the Apply transaction.
+- **Blank company name:** blocks export with an instruction to update CORE Company Settings, instead of a dataset error.
+- **Invalid mapping:** mixed company names/timestamps and missing or ambiguous project/template matches block processing. Reusing one template across multiple projects is allowed.
+- **Existing values:** different assignments require explicit replacement. Blank saved roles preserve current assignments. Already-matching assignments are skipped.
 
-## Usage Guidelines
+Company-name matching cannot distinguish different companies with identical names. Always verify the connected company and database.
 
-- Test in a non-production company before production use.
-- Keep a verified database backup and retain the original CSV.
-- Ensure the required projects and invoice templates exist in the destination company.
-- Review all validation messages before selecting Apply.
-- Treat the CSV and generated restore RDL as company-specific data.
-- Do not commit customer mappings, credentials, connection strings, or populated restore RDLs to the shared repository.
+## Updating the utility
 
-## Status
+Use the latest export report and converter together. Regenerate existing restore RDLs with the updated converter; they do not update automatically. Valid six-column backups can be reused.
 
-**QA in progress.** Production use is subject to validation and release approval.
-
-## Developed By
-
-**Saalim Wani, Farhat Shabir, Shahid Faheem, Innayat Hussain**  
-BI Engineering
+Reports show concise status messages and company names in **bold teal**. Commit only reusable source files and this README to Git, not customer backups, generated company-specific RDLs, or credentials.
